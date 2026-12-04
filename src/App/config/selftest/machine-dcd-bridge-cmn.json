@@ -1,0 +1,15 @@
+{
+  // 这组配置故意做成"盲区示范"：共源接线 + 共源真值表，遇上 DCD-DSR 桥接会判 PASS（假通过）。
+  // 用来对比 machine-dcd-bridge.json（反相接线 + 反相真值表 → 正确拦截 FAIL）。
+  "model": "盲区示范 · 桥接板用共源表（会假通过！）",
+  "mode": "RS232",
+  "baud": 115200,
+  "retry": 0,
+  "readTimeoutMs": 500,
+  "payload": "COMTEST!",
+  "truthTableFile": "pins-rs232-full.json",
+  "ports": ["COM3", "COM6", "COM14", "COM18"],
+  "simulated": true,
+  "wiring": { "dcdSource": "dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": { "dcdShortToDsr": true }
+}

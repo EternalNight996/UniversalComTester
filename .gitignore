@@ -1,0 +1,31 @@
+# 构建产物
+[Bb]in/
+[Oo]bj/
+target/
+.vs/
+*.user
+*.suo
+*.pdb
+*.dll
+*.exe
+*.cache
+
+# 运行时生成
+logs/
+result.txt
+fixture-state.json
+selftest-report.txt
+fixture-report.txt
+probe-report.txt
+pair-report.txt
+
+demo-ui/python/build/
+demo-ui/python/dist/
+
+# 过程截图（成品图在 docs/img/）
+shots/
+
+# 本地环境
+.vscode/
+.idea/
+*.log

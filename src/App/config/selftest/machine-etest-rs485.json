@@ -1,0 +1,49 @@
+{
+  // ============================================================
+  // etest 平台接入用配置（RS485 串口对）
+  // 平台按这一行拉起：UniversalComTester.exe --etest --sn <SN> --station <工站> --mode RS485
+  //
+  // portRules 是"自动匹配端口"的关键：COM 号会随插拔漂移，
+  // 按 VID:PID + USB 序列号 绑定，插到哪个口都能认出来。
+  // 先用 `UniversalComTester.exe --list-ports` 看本机实际 VID/PID/SN。
+  // ============================================================
+  "role": "product",
+  "model": "主控板 · RS485 串口对（etest 接入）",
+  "mode": "RS485",
+  "baud": 115200,
+  "retry": 1,
+  "readTimeoutMs": 300,
+  "payload": "PAIRTEST",
+  "truthTableFile": "pins-rs232-full.json",
+  "topology": "pair",
+  "pairs": [
+    { "a": "COM1", "b": "COM2" },
+    { "a": "COM3", "b": "COM4" }
+  ],
+  "ports": ["COM1", "COM2", "COM3", "COM4"],
+  "simulated": false,
+  "rtsDirectionControl": false,
+  "rs485DeepCheck": true,
+  "rs485PingPongRounds": 10,
+  "rs485IdleMs": 80,
+  "wiring": { "dcdSource": "dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": {},
+
+  // 端口自动匹配：把"逻辑名"绑到"设备身份"
+  "portRules": [
+    { "role": "COM1", "vidPid": "1A86:7523", "location": "1-1" },
+    { "role": "COM2", "vidPid": "1A86:7523", "location": "1-2" },
+    { "role": "COM3", "vidPid": "0403:6001", "serial": "A1B2C3" },
+    { "role": "COM4", "vidPid": "0403:6001", "serial": "D4E5F6" }
+  ],
+
+  // etest 接入选项
+  "etest": {
+    "closeCountdownSeconds": 3,
+    "emitResultToStdout": true,
+    "resultFile": "result.txt",
+    "logFile": "logs/etest-run.log",
+    "matchPorts": true,
+    "timeoutSeconds": 120
+  }
+}

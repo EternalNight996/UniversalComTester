@@ -1,0 +1,14 @@
+{
+  // 共源接线：治具把 DTR(4) 同时接到 DSR(6) 与 DCD(1)，RTS(7) 接 CTS(8)。
+  // 注意：这种接法无法发现 DCD 与 DSR 之间的桥接（两者永远同值）——见 machine-dcd-bridge 的对比。
+  "name": "RS232 全信号 · 共源接线 (4-6, 4-1, 7-8)",
+  "settleMs": 12,
+  "samples": 3,
+  "sampleGapMs": 4,
+  "rows": [
+    { "dtr": false, "rts": false, "dcd": false, "dsr": false, "cts": false, "ri": false },
+    { "dtr": true,  "rts": false, "dcd": true,  "dsr": true,  "cts": false, "ri": false },
+    { "dtr": false, "rts": true,  "dcd": false, "dsr": false, "cts": true,  "ri": false },
+    { "dtr": true,  "rts": true,  "dcd": true,  "dsr": true,  "cts": true,  "ri": false }
+  ]
+}

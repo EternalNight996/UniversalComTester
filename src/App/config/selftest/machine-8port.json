@@ -1,0 +1,18 @@
+{
+  // 8 口单口回环机型：用于验证"8 个 COM 口同屏显示"
+  // 治具一次插满 8 个口（也可只勾选部分口一台一台测）
+  "role": "product",
+  "model": "8 口板 · RS232 单口回环（COM1-COM8）",
+  "mode": "RS232",
+  "baud": 115200,
+  "retry": 2,
+  "readTimeoutMs": 500,
+  "payload": "COMTEST!",
+  "truthTableFile": "pins-rs232-full.json",
+  "topology": "loopback",
+  "ports": ["COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8"],
+  "simulated": true,
+  "wiring": { "dcdSource": "dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": {},
+  "etest": { "closeCountdownSeconds": 3, "matchPorts": false, "timeoutSeconds": 120 }
+}

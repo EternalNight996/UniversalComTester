@@ -1,0 +1,13 @@
+{
+  "model": "故障板 · DCD-DSR 桥接（反相表 → 应拦截）",
+  "mode": "RS232",
+  "baud": 115200,
+  "retry": 2,
+  "readTimeoutMs": 500,
+  "payload": "COMTEST!",
+  "truthTableFile": "pins-rs232-inverted-dcd.json",
+  "ports": ["COM3", "COM6", "COM14", "COM18"],
+  "simulated": true,
+  "wiring": { "dcdSource": "inv-dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": { "dcdShortToDsr": true }
+}

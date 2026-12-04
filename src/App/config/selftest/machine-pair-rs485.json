@@ -1,0 +1,22 @@
+{
+  // 主控板 RS485 串口对：治具把 COM1↔COM2、COM3↔COM4 的差分对互连。
+  // 与单口回环不同：必须双向分开测，单向故障不能靠"能收到东西"掩盖。
+  "model": "主控板 · RS485 串口对（COM1↔COM2 / COM3↔COM4）",
+  "mode": "RS485",
+  "baud": 115200,
+  "retry": 2,
+  "readTimeoutMs": 300,
+  "payload": "PAIRTEST",
+  "truthTableFile": "pins-rs232-full.json",
+  "topology": "pair",
+  "pairs": [
+    { "a": "COM1", "b": "COM2" },
+    { "a": "COM3", "b": "COM4" }
+  ],
+  "ports": ["COM1", "COM2", "COM3", "COM4"],
+  "simulated": true,
+  "rtsDirectionControl": false,
+  "rtsHoldMs": 2,
+  "wiring": { "dcdSource": "dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": {}
+}

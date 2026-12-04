@@ -1,0 +1,14 @@
+{
+  // 反相接线（推荐）：治具用一个三极管/MOS 把 DTR 反相后驱动 DCD。
+  // DCD 与 DSR 常态相反 —— 两者一旦桥接会立刻暴露，这是检出 C123 类连锡的关键。
+  "name": "RS232 全信号 · DCD 反相激励 (4-6, 7-8, DCD=¬DTR)",
+  "settleMs": 12,
+  "samples": 3,
+  "sampleGapMs": 4,
+  "rows": [
+    { "dtr": false, "rts": false, "dcd": true,  "dsr": false, "cts": false, "ri": false },
+    { "dtr": true,  "rts": false, "dcd": false, "dsr": true,  "cts": false, "ri": false },
+    { "dtr": false, "rts": true,  "dcd": true,  "dsr": false, "cts": true,  "ri": false },
+    { "dtr": true,  "rts": true,  "dcd": false, "dsr": true,  "cts": true,  "ri": false }
+  ]
+}

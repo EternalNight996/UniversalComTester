@@ -1,0 +1,18 @@
+{
+  // 治具自检（金样回环）· RS232 单口
+  "role": "fixture",
+  "model": "治具自检 · RS232 单口回环",
+  "station": "FIXTURE",
+  "mode": "RS232",
+  "baud": 115200,
+  // 没有实机时用仿真；产线请改成 false
+  "simulated": true,
+  "retry": 1,
+  "fixtureValidHours": 8,
+  "groups": [
+    { "type": "RS232", "a": "COM1" },
+    { "type": "RS232", "a": "COM2" },
+    { "type": "RS232", "a": "COM3" },
+    { "type": "RS232", "a": "COM4" }
+  ]
+}

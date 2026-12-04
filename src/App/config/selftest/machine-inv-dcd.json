@@ -1,0 +1,13 @@
+{
+  "model": "良品板 · RS232 全信号（DCD 反相接线，推荐）",
+  "mode": "RS232",
+  "baud": 115200,
+  "retry": 2,
+  "readTimeoutMs": 500,
+  "payload": "COMTEST!",
+  "truthTableFile": "pins-rs232-inverted-dcd.json",
+  "ports": ["COM3", "COM6", "COM14", "COM18"],
+  "simulated": true,
+  "wiring": { "dcdSource": "inv-dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": {}
+}

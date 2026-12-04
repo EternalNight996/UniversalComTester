@@ -1,0 +1,10 @@
+# 打包/验证根目录约定（对齐「验证交付规范 v3」）
+# 解析顺序：VERIFY_HOME 环境变量 → 本文件 verify_root → Desktop\验证
+
+[project]
+name = "EAutoCom-UI-Demo"
+version = "0.1.0"
+
+[verify]
+verify_root = "F:\\Desktop\\验证"
+# 交付路径模板：<verify_root>/<project>/<version>/

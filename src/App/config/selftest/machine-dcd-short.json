@@ -1,0 +1,13 @@
+{
+  "model": "故障板 · DCD 短地（C123 类：DCD 恒为低）",
+  "mode": "RS232",
+  "baud": 115200,
+  "retry": 2,
+  "readTimeoutMs": 500,
+  "payload": "COMTEST!",
+  "truthTableFile": "pins-rs232-full.json",
+  "ports": ["COM3", "COM6", "COM14", "COM18"],
+  "simulated": true,
+  "wiring": { "dcdSource": "dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": { "dcdStuckLow": true }
+}

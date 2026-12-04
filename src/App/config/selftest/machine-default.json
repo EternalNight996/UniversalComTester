@@ -1,0 +1,13 @@
+{
+  "model": "良品板 · RS232 全信号（共源接线）",
+  "mode": "RS232",
+  "baud": 115200,
+  "retry": 2,
+  "readTimeoutMs": 500,
+  "payload": "COMTEST!",
+  "truthTableFile": "pins-rs232-full.json",
+  "ports": ["COM3", "COM6", "COM14", "COM18"],
+  "simulated": true,
+  "wiring": { "dcdSource": "dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": {}
+}

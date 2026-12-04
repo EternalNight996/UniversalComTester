@@ -1,0 +1,16 @@
+{
+  // 治具自检（金样回环）· RS485 串口对
+  "role": "fixture",
+  "model": "治具自检 · RS485 串口对",
+  "station": "FIXTURE",
+  "mode": "RS485",
+  "baud": 115200,
+  // 没有实机时用仿真；产线请改成 false
+  "simulated": true,
+  "retry": 1,
+  "fixtureValidHours": 8,
+  "groups": [
+    { "type": "RS485", "a": "COM1", "b": "COM2" },
+    { "type": "RS485", "a": "COM3", "b": "COM4" }
+  ]
+}

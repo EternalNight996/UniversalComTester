@@ -1,0 +1,22 @@
+{
+  // 现场故障复现：COM4 的发送通路失效（DE 未使能 / 收发器坏）。
+  // 预期：COM3→COM4 通、COM4→COM3 不通 → 判 FAIL，错误码 E2402。
+  // 这条正是"单向不通"——单口回环测法永远发现不了。
+  "model": "故障板 · 串口对单向（COM4 发不出）",
+  "mode": "RS485",
+  "baud": 115200,
+  "retry": 1,
+  "readTimeoutMs": 300,
+  "payload": "PAIRTEST",
+  "truthTableFile": "pins-rs232-full.json",
+  "topology": "pair",
+  "pairs": [
+    { "a": "COM1", "b": "COM2" },
+    { "a": "COM3", "b": "COM4" }
+  ],
+  "ports": ["COM1", "COM2", "COM3", "COM4"],
+  "simulated": true,
+  "rtsDirectionControl": false,
+  "wiring": { "dcdSource": "dtr", "dsrSource": "dtr", "ctsSource": "rts", "riSource": "const0" },
+  "faults": { "txOpenOn": ["COM4"] }
+}

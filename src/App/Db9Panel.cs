@@ -153,9 +153,14 @@ public sealed class Db9Panel : Control
         g.Clear(Bg);
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-        var W = (float)Width;
-        var H = (float)Height;
-        if (W < 80 || H < 80) return;
+        // 统一在 330x300 的逻辑坐标里绘制，再整体缩放：任何 DPI 下比例一致
+        const float LW = 330f, LH = 300f;
+        var s = Math.Min(Width / LW, Height / LH);
+        if (s <= 0.05f) return;
+        g.ScaleTransform(s, s);
+        g.TranslateTransform((Width / s - LW) / 2f, (Height / s - LH) / 2f);
+        var W = LW;
+        var H = LH;
 
         _hits.Clear();
         var now = Clock.Millis();
@@ -163,12 +168,12 @@ public sealed class Db9Panel : Control
         var rxOn = now < _rxUntil;
         var busy = txOn || rxOn;
 
-        using (var f = new Font("Microsoft YaHei UI", Math.Max(9f, W * 0.040f), FontStyle.Bold, GraphicsUnit.Pixel))
+        var tf = GfxCache.Font(Math.Max(9f, W * 0.040f), FontStyle.Bold);
         using (var b = new SolidBrush(Ink))
         {
             var title = string.IsNullOrEmpty(_key) ? "DB9 母头" : $"{_key} · DB9 母头";
             if (!string.IsNullOrEmpty(_level)) title += $"  [{_level}]";
-            g.DrawString(title, f, b, 4, 0);
+            g.DrawString(title, tf, b, 4, 0);
         }
 
         // ---- 连接器几何：底部留 58px 给"数据线动态箭头" ----
@@ -221,7 +226,7 @@ public sealed class Db9Panel : Control
             rg.AddEllipse(fx - fr, fy - fr * 0.7f, fr * 2, fr * 1.4f);
             using var pb = new PathGradientBrush(rg)
             {
-                CenterColor = Color.FromArgb(58, 61, 66),
+                CenterColor = Color.FromArgb(78, 82, 88),
                 SurroundColors = new[] { Face }
             };
             pb.SetBlendTriangularShape(0.4f);
@@ -263,16 +268,16 @@ public sealed class Db9Panel : Control
             ? "等待采样…"
             : $"DCD={B(_pins.Dcd)} DSR={B(_pins.Dsr)} CTS={B(_pins.Cts)} RI={B(_pins.Ri)}  DTR={B(_dtr)} RTS={B(_rts)}";
 
-        using (var f = new Font("Microsoft YaHei UI", Math.Max(8f, W * 0.032f), FontStyle.Regular, GraphicsUnit.Pixel))
+        var sf = GfxCache.Font(Math.Max(8f, W * 0.032f), FontStyle.Regular);
         using (var b = new SolidBrush(Muted))
-            g.DrawString(status, f, b, new RectangleF(4, statusY, W - 8, 40));
+            g.DrawString(status, sf, b, new RectangleF(4, statusY, W - 8, 40));
 
         // ---- 底部：数据线动态箭头（指向接收方 = 交互源发出的方向） ----
         DrawFlow(g, W, flowTop);
 
         if (busy)
         {
-            using var f = new Font("Microsoft YaHei UI", Math.Max(7.5f, W * 0.030f), FontStyle.Bold, GraphicsUnit.Pixel);
+            var f = GfxCache.Font(Math.Max(7.5f, W * 0.030f), FontStyle.Bold);
             using var b = new SolidBrush(Color.FromArgb(176, 126, 0));
             g.DrawString(txOn ? "▲ 发送中" : "▼ 接收中", f, b, W - 62, 2);
         }
@@ -321,7 +326,7 @@ public sealed class Db9Panel : Control
         var active = ageMs < FlowHoldMs;
         var color = active ? Color.FromArgb(9, 105, 218) : Color.FromArgb(190, 196, 202);
 
-        using (var f = new Font("Microsoft YaHei UI", 7.5f * 96f / 72f, FontStyle.Regular, GraphicsUnit.Pixel))
+        var f = GfxCache.Font(7.5f * 96f / 72f, FontStyle.Regular);
         using (var b = new SolidBrush(active ? Color.FromArgb(31, 35, 40) : Muted))
         {
             g.DrawString(from, f, b, 4, y);
@@ -360,8 +365,6 @@ public sealed class Db9Panel : Control
             }
         }
 
-        using (var f = new Font("Microsoft YaHei UI", 7.5f * 96f / 72f,
-                   active ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
         using (var b = new SolidBrush(active ? color : Muted))
         {
             var sz = g.MeasureString(to, f);
@@ -372,35 +375,34 @@ public sealed class Db9Panel : Control
     private void DrawPin(Graphics g, float cx, float cy, string number, string name,
         bool lit, Color litColor, bool halo, bool nameAbove, float r, float nameSize, float numSize)
     {
-        // 外发光：点亮时用径向渐变做光晕，亮度随时间轻微呼吸
+        // 外发光：用预渲染贴图，亮度和大小随状态呼吸（比每帧 PathGradientBrush 快得多）
         if (lit || halo)
         {
-            var pulse = 0.85f + 0.15f * (float)Math.Sin(Clock.Millis() / 180.0);
-            var gr = r * (halo ? 2.6f : 1.95f) * pulse;
-            using var gp = new GraphicsPath();
-            gp.AddEllipse(cx - gr, cy - gr, gr * 2, gr * 2);
-            using var pb = new PathGradientBrush(gp)
-            {
-                CenterColor = Color.FromArgb(halo ? 150 : 110, litColor),
-                SurroundColors = new[] { Color.FromArgb(0, litColor) }
-            };
-            g.FillEllipse(pb, cx - gr, cy - gr, gr * 2, gr * 2);
+            var pulse = 0.88f + 0.12f * (float)Math.Sin(Clock.Millis() / 160.0);
+            var gr = r * (halo ? 3.4f : 2.8f) * pulse;
+            g.DrawImage(GfxCache.Glow(litColor), cx - gr, cy - gr, gr * 2, gr * 2);
         }
 
-        // 金属插针：未点亮是亮银灰，点亮是状态色
+        // 金属插针：未点亮是亮银灰，点亮是饱和状态色（更醒目）
         using (var b = new LinearGradientBrush(
                    new PointF(cx - r, cy - r), new PointF(cx + r, cy + r),
-                   lit ? Color.White : Color.FromArgb(226, 229, 234),
-                   lit ? Color.FromArgb(190, (int)(litColor.R * 0.55), (int)(litColor.G * 0.55), (int)(litColor.B * 0.55))
-                       : Color.FromArgb(158, 163, 171)))
+                   lit ? ControlPaint.Light(litColor, 0.45f) : Color.FromArgb(226, 229, 234),
+                   lit ? litColor : Color.FromArgb(158, 163, 171)))
             g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2);
-        using (var p = new Pen(lit ? litColor : Color.FromArgb(120, 126, 134), Math.Max(1.2f, r * 0.16f)))
+        using (var p = new Pen(lit ? Color.FromArgb(90, litColor) : Color.FromArgb(120, 126, 134),
+                   Math.Max(1.6f, r * (lit ? 0.24f : 0.16f))))
             g.DrawEllipse(p, cx - r, cy - r, r * 2, r * 2);
         using (var hi = new Pen(Color.FromArgb(lit ? 160 : 90, 255, 255, 255), 1f))
         {
             g.DrawArc(hi, cx - r + 1, cy - r + 1, r * 2 - 2, r * 2 - 2, 200, 120);
         }
 
+        if (lit)
+        {
+            // 点亮时加白色高光点，让"亮"更明显
+            var cr = r * 0.42f;
+            g.DrawImage(GfxCache.WhiteGlow(), cx - cr * 2.2f, cy - cr * 2.2f, cr * 4.4f, cr * 4.4f);
+        }
         DrawCentered(g, number, cx, cy, numSize, lit ? Color.White : Color.FromArgb(60, 64, 70), FontStyle.Bold);
         _hits.Add((name, new RectangleF(cx - r - 6, cy - r - 10, (r + 6) * 2, (r + 6) * 2)));
         var ny = nameAbove ? cy - r - nameSize * 1.55f : cy + r + nameSize * 0.35f;
@@ -431,7 +433,7 @@ public sealed class Db9Panel : Control
 
     private static void DrawCentered(Graphics g, string s, float cx, float y, float px, Color color, FontStyle style)
     {
-        using var f = new Font("Microsoft YaHei UI", px, style, GraphicsUnit.Pixel);
+        var f = GfxCache.Font(px, style);
         using var b = new SolidBrush(color);
         var size = g.MeasureString(s, f);
         g.DrawString(s, f, b, cx - size.Width / 2f, y);

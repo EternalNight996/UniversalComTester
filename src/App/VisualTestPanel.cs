@@ -183,6 +183,11 @@ public sealed class VisualTestPanel : ScrollableControl
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        try { PaintSafe(e); } catch { /* 绘制失败不影响测试 */ }
+    }
+
+    private void PaintSafe(PaintEventArgs e)
+    {
         var g = e.Graphics;
         var s = g.DpiX / 96f;
         g.TranslateTransform(AutoScrollPosition.X, AutoScrollPosition.Y);
@@ -669,14 +674,14 @@ public sealed class VisualTestPanel : ScrollableControl
 
     private void DrawText(Graphics g, string s, int x, int y, float pt, Color color, FontStyle style)
     {
-        using var f = new Font("Microsoft YaHei UI", pt * 96f / 72f, style, GraphicsUnit.Pixel);
+        var f = GfxCache.Font(pt * 96f / 72f, style);
         using var b = new SolidBrush(color);
         g.DrawString(s, f, b, x, y);
     }
 
     private void DrawTextRight(Graphics g, string s, int right, int y, float pt, Color color, FontStyle style)
     {
-        using var f = new Font("Microsoft YaHei UI", pt * 96f / 72f, style, GraphicsUnit.Pixel);
+        var f = GfxCache.Font(pt * 96f / 72f, style);
         using var b = new SolidBrush(color);
         var size = g.MeasureString(s, f);
         g.DrawString(s, f, b, right - size.Width, y);
@@ -684,7 +689,7 @@ public sealed class VisualTestPanel : ScrollableControl
 
     private void DrawTextCentered(Graphics g, string s, Rectangle box, float pt, Color color, FontStyle style)
     {
-        using var f = new Font("Microsoft YaHei UI", pt * 96f / 72f, style, GraphicsUnit.Pixel);
+        var f = GfxCache.Font(pt * 96f / 72f, style);
         using var b = new SolidBrush(color);
         var size = g.MeasureString(s, f);
         g.DrawString(s, f, b, box.X + (box.Width - size.Width) / 2f, box.Y + (box.Height - size.Height) / 2f);

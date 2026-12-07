@@ -28,7 +28,11 @@ internal sealed class ThemeGroupBox : GroupBox
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
+        try { PaintSafe(e.Graphics); } catch { /* 绘制失败不影响功能 */ }
+    }
+
+    private void PaintSafe(Graphics g)
+    {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Parent?.BackColor ?? Theme.Bg);
 
@@ -70,8 +74,9 @@ internal sealed class ThemeGroupBox : GroupBox
         if (!string.IsNullOrEmpty(Text))
         {
             using var b = new SolidBrush(Theme.Text);
-            using var f = Font;
-            g.DrawString(Text, f, b, 10, (HeaderH - g.MeasureString(Text, f).Height) / 2f);
+            var f = Font;
+            // 用 Font.Height 定位，避免 MeasureString 在异常字体/尺寸下抛"参数无效"
+            g.DrawString(Text, f, b, 10, (HeaderH - f.Height) / 2f);
         }
     }
 

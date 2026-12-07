@@ -124,7 +124,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
 
 #endif
 
-        var uiTimer = new System.Windows.Forms.Timer { Interval = 80 };
+        var uiTimer = new System.Windows.Forms.Timer { Interval = 50 };
         uiTimer.Tick += (_, _) =>
         {
             if (_db9.HasActivity || _db9.HasFlow) _db9.Invalidate();

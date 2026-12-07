@@ -88,7 +88,7 @@ internal static class CliEtest
         var sw = Stopwatch.StartNew();
         try
         {
-            BoardRunResult RunOnce()
+            BoardRunResult RunOnce(bool quiet = false)
             {
                 var work = Task.Run(() =>
                 {
@@ -97,13 +97,13 @@ internal static class CliEtest
                         var pairs = cfg.Pairs
                             .Select(p => new PortPair { A = Resolve(p.A), B = Resolve(p.B) })
                             .ToList();
-                        var runner = new PairBoardRunner(cfg, sink);
+                        var runner = new PairBoardRunner(cfg, sink) { QuietStart = quiet };
                         return runner.RunAsync(string.IsNullOrWhiteSpace(sn) ? "ETEST" : sn, pairs,
                             p => DeviceFactory.CreatePair(p, cfg, simulate)).GetAwaiter().GetResult();
                     }
 
                     var ports = cfg.Ports.Select(Resolve).ToList();
-                    var br = new BoardRunner(cfg, sink);
+                    var br = new BoardRunner(cfg, sink) { QuietStart = quiet };
                     return br.RunAsync(string.IsNullOrWhiteSpace(sn) ? "ETEST" : sn, ports,
                         p => DeviceFactory.CreateSingle(p, cfg, simulate)).GetAwaiter().GetResult();
                 });
@@ -122,13 +122,22 @@ internal static class CliEtest
                 var deadline = DateTime.Now.AddMilliseconds(stressMs);
                 var rounds = 0;
                 var fails = 0;
+                var consecutiveFail = 0;
                 BoardRunResult last;
                 do
                 {
-                    last = RunOnce();
+                    last = RunOnce(quiet: rounds > 0);   // 第二轮起不再重复打印"开始测试"
                     rounds++;
                     if (!last.Pass) fails++;
                     Console.WriteLine($"[压力] 第 {rounds} 轮：{(last.Pass ? "全部通过" : "有失败")}");
+
+                    // 连续 3 轮全失败：硬件根本不通，再空跑没意义
+                    if (last.Pass) consecutiveFail = 0; else consecutiveFail++;
+                    if (consecutiveFail >= 3)
+                    {
+                        Console.WriteLine($"[压力] 连续 {consecutiveFail} 轮全部失败，提前结束（先排查接线/治具）");
+                        break;
+                    }
                 } while (DateTime.Now < deadline);
 
                 last.StressRounds = rounds;

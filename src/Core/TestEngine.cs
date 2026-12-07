@@ -9,6 +9,13 @@ namespace UniversalComTester.Core;
 /// </summary>
 public sealed class TestEngine
 {
+    /// <summary>压力测试重复跑时置 true：不再重复打印"开始测试"。</summary>
+    public bool QuietStart { get; set; }
+
+    /// <summary>环境类错误：重试无意义（端口不在、被别人占着）。</summary>
+    private static bool IsFatal(string? code) =>
+        code == ErrorCodes.PortNotFound || code == ErrorCodes.PortBusy || code == ErrorCodes.Cancelled;
+
     /// <summary>演示模式：放慢节奏，让人看得清界面变化。</summary>
     private void DemoPause()
     {
@@ -83,6 +90,13 @@ public sealed class TestEngine
 
             if (!res.Pass)
                 _log.Write(LogLevel.Error, port, $"判定失败 {res.ErrorCode}（{ErrorCodes.Describe(res.ErrorCode!)}）：{res.ErrorDetail}");
+
+            // 端口不存在 / 被占用属于环境问题，重试必然同样失败，直接收工省时间
+            if (IsFatal(res.ErrorCode))
+            {
+                _log.Write(LogLevel.Info, port, "环境类错误（端口不存在/被占用），跳过重试");
+                break;
+            }
 
             if (attempt == attempts) break;
         }
@@ -271,6 +285,9 @@ public sealed class TestEngine
 /// <summary>整板多端口并发执行。</summary>
 public sealed class BoardRunner
 {
+    /// <summary>压力测试重复跑时置 true：不再重复打印"开始测试"。</summary>
+    public bool QuietStart { get; set; }
+
     private readonly TestConfig _cfg;
     private readonly ILogSink _log;
     private readonly ITestObserver _obs;
@@ -290,7 +307,8 @@ public sealed class BoardRunner
         CancellationToken ct = default)
     {
         var board = new BoardRunResult { SerialNumber = serialNumber, Model = _cfg.Model };
-        _log.Write(LogLevel.Info, "SYS", $"开始测试 SN={serialNumber}，机型={_cfg.Model}，{ports.Count} 个端口并发，重试={_cfg.Retry}");
+        if (!QuietStart)
+            _log.Write(LogLevel.Info, "SYS", $"开始测试 SN={serialNumber}，机型={_cfg.Model}，{ports.Count} 个端口并发，重试={_cfg.Retry}");
 
         var tasks = ports.Select(port => Task.Run(() =>
         {
@@ -298,7 +316,7 @@ public sealed class BoardRunner
             try
             {
                 dev = deviceFactory(port);
-                var engine = new TestEngine(_cfg, _log, _obs);
+                var engine = new TestEngine(_cfg, _log, _obs) { QuietStart = QuietStart };
                 var r = engine.Run(port, dev, ct);
                 progress?.Report(r);
                 return r;

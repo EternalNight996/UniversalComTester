@@ -265,7 +265,25 @@ internal sealed class ConfigTableForm : Form
         _grid.Columns.Add(peerCol);
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "state", HeaderText = "占用", FillWeight = 16, ReadOnly = true });
 
-        _grid.CellValueChanged += (_, _) => RefreshStates();
+        // 对端口不能选自己：选了也按单口回环处理，界面上直接清空更直观
+        _grid.CellValueChanged += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0 &&
+                _grid.Columns[e.ColumnIndex].Name == "peer")
+            {
+                var row = _grid.Rows[e.RowIndex];
+                var p = row.Cells["port"].Value as string ?? "";
+                var peer = row.Cells["peer"].Value as string ?? "";
+                if (peer.Length > 0 && peer.Equals(p, StringComparison.OrdinalIgnoreCase))
+                {
+                    row.Cells["peer"].Value = "";
+                    MessageBox.Show(this,
+                        $"「对端口」不能选自己（{p}）。\r\n\r\n要测单口回环，对端口留空即可。",
+                        "配置表", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            RefreshStates();
+        };
         _grid.CurrentCellDirtyStateChanged += (_, _) =>
         {
             if (_grid.IsCurrentCellDirty) _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);

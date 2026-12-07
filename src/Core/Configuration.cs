@@ -305,8 +305,17 @@ public sealed class TestConfig
             Table = simple.Pins ?? DefaultPins()
         };
 
-        var pairGroups = simple.Groups.Where(g => !string.IsNullOrWhiteSpace(g.B)).ToList();
-        var singleGroups = simple.Groups.Where(g => string.IsNullOrWhiteSpace(g.B)).ToList();
+        // 关键：a 与 b 相同 → 按单口回环处理。
+        // 作业员理解"回环=自己接自己"，很容易两个格都填同一个口；
+        // 若当成串口对会把同一口打开两次，报出误导性的 E1101「串口被占用」。
+        var pairGroups = simple.Groups
+            .Where(g => !string.IsNullOrWhiteSpace(g.B) &&
+                        !string.Equals(g.A, g.B, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var singleGroups = simple.Groups
+            .Where(g => string.IsNullOrWhiteSpace(g.B) ||
+                        string.Equals(g.A, g.B, StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
         // 同组可混 232 单口与 485 成对：pairs 走串口对引擎，ports 走单口回环引擎
         cfg.Pairs = pairGroups.Select(g => new PortPair { A = g.A, B = g.B! }).ToList();

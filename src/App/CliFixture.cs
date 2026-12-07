@@ -52,7 +52,7 @@ internal static class CliFixture
                 continue;
             }
 
-            var log = new MemoryLog();
+            var log = new MemoryLog();   // 治具自检只做内存记录
             BoardRunResult board;
             try
             {

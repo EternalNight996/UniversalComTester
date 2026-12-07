@@ -19,6 +19,12 @@ public sealed class PortPair
 /// </summary>
 public sealed class PairTestEngine
 {
+    /// <summary>压力测试重复跑时置 true：不再重复打印"开始测试"。</summary>
+    public bool QuietStart { get; set; }
+
+    private static bool IsFatal(string? code) =>
+        code == ErrorCodes.PortNotFound || code == ErrorCodes.PortBusy || code == ErrorCodes.Cancelled;
+
     /// <summary>演示模式：放慢节奏，让人看得清界面变化。</summary>
     private void DemoPause()
     {
@@ -398,6 +404,9 @@ public sealed class PairTestEngine
 /// <summary>整板按"串口对"并发执行。</summary>
 public sealed class PairBoardRunner
 {
+    /// <summary>压力测试重复跑时置 true：不再重复打印"开始测试"。</summary>
+    public bool QuietStart { get; set; }
+
     private readonly TestConfig _cfg;
     private readonly ILogSink _log;
 
@@ -418,14 +427,15 @@ public sealed class PairBoardRunner
         CancellationToken ct = default)
     {
         var board = new BoardRunResult { SerialNumber = serialNumber, Model = _cfg.Model };
-        _log.Write(LogLevel.Info, "SYS",
-            $"开始测试 SN={serialNumber}，机型={_cfg.Model}，{pairs.Count} 对串口并发，重试={_cfg.Retry}");
+        if (!QuietStart)
+            _log.Write(LogLevel.Info, "SYS",
+                $"开始测试 SN={serialNumber}，机型={_cfg.Model}，{pairs.Count} 对串口并发，重试={_cfg.Retry}");
 
         var tasks = pairs.Select(pair => Task.Run(() =>
         {
             try
             {
-                var engine = new PairTestEngine(_cfg, _log, _obs);
+                var engine = new PairTestEngine(_cfg, _log, _obs) { QuietStart = QuietStart };
                 var r = engine.Run(pair, factory, ct);
                 progress?.Report(r);
                 return r;

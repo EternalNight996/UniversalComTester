@@ -790,6 +790,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             var deadline = stressMs > 0 ? DateTime.Now.AddMilliseconds(stressMs) : DateTime.MinValue;
             var rounds = 0;
             var failRounds = 0;
+            var consecutiveFail = 0;
             var started = DateTime.Now;
             var board = new BoardRunResult { SerialNumber = sn, Model = _cfg.Model, StartTime = started };
 
@@ -798,24 +799,34 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
                 all.Clear();
                 if (pairList.Count > 0)
                 {
-                    var pairRunner = new PairBoardRunner(_cfg, sink, this);
+                    var pairRunner = new PairBoardRunner(_cfg, sink, this) { QuietStart = rounds > 0 };
                     var r = await pairRunner.RunAsync(sn, pairList,
                         p => DeviceFactory.CreatePair(p, _cfg, _chkSim.Checked), progress, _cts.Token);
                     all.AddRange(r.Ports);
                 }
                 if (singleList.Count > 0)
                 {
-                    var runner = new BoardRunner(_cfg, sink, this);
+                    var runner = new BoardRunner(_cfg, sink, this) { QuietStart = rounds > 0 };
                     var r = await runner.RunAsync(sn, singleList, CreateDevice, progress, _cts.Token);
                     all.AddRange(r.Ports);
                 }
                 rounds++;
-                if (all.Any(p => !p.Pass)) failRounds++;
+                var roundOk = all.All(p => p.Pass);
+                if (!roundOk) failRounds++;
                 if (stressMs > 0)
                 {
                     _lblCurrent.Text = $"压力测试：第 {rounds} 轮，失败 {failRounds} 轮";
-                    AppendLog(failRounds == 0 ? LogLevel.Ok : LogLevel.Warn, "STRESS",
-                        $"第 {rounds} 轮：{(all.All(p => p.Pass) ? "全部通过" : "有失败")}");
+                    AppendLog(roundOk ? LogLevel.Ok : LogLevel.Warn, "STRESS",
+                        $"第 {rounds} 轮：{(roundOk ? "全部通过" : "有失败")}");
+
+                    // 连续 3 轮全失败：硬件根本不通，再跑没有意义
+                    if (roundOk) consecutiveFail = 0; else consecutiveFail++;
+                    if (consecutiveFail >= 3)
+                    {
+                        AppendLog(LogLevel.Error, "STRESS",
+                            $"连续 {consecutiveFail} 轮全部失败，提前结束压力测试（先排查接线/治具，别再空跑）");
+                        break;
+                    }
                 }
             } while (stressMs > 0 && DateTime.Now < deadline && !_cts.IsCancellationRequested);
 
@@ -955,7 +966,10 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         AppendLog(LogLevel.Info, "FIXTURE", $"开始治具自检：{fcfg.Model}");
 
         var dir = Path.Combine(AppContext.BaseDirectory, "logs", "fixture");
-        var simulated = _chkSim.Checked;
+        // 配置里写了 simulated:true 也要生效（没有实机时做治具自检演示）
+        var simulated = _chkSim.Checked || fcfg.Simulated;
+        if (fcfg.Simulated && !_chkSim.Checked)
+            AppendLog(LogLevel.Info, "FIXTURE", "配置指定 simulated=true，本次治具自检走仿真端口");
 
         try
         {

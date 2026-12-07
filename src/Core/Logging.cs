@@ -15,7 +15,11 @@ public sealed class FileLogSink : ILogSink, IDisposable
         Directory.CreateDirectory(directory);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var safe = string.Join("_", serialNumber.Split(Path.GetInvalidFileNameChars()));
-        FilePath = Path.Combine(directory, $"{safe}_{stamp}.log");
+        // SN 已带时间戳（RUN-20261207-152418）时不再拼第二次，避免文件名重复冗长
+        var alreadyStamped = safe.StartsWith("RUN-", StringComparison.OrdinalIgnoreCase)
+                          || safe.StartsWith("FIXTURE-", StringComparison.OrdinalIgnoreCase);
+        var fileName = alreadyStamped ? $"{safe}.log" : $"{safe}_{stamp}.log";
+        FilePath = Path.Combine(directory, fileName);
         var stream = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.Read);
         // 不逐行 flush：测试时每秒几十行，同步刷盘会卡住 UI 线程
         _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = false };

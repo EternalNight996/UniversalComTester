@@ -11,8 +11,8 @@ namespace UniversalComTester.App;
 /// </summary>
 internal sealed class ThemeGroupBox : GroupBox
 {
-    /// <summary>标题栏高度（子控件需在此之下）。</summary>
-    public const int HeaderH = 28;
+    /// <summary>标题栏高度（子控件需在此之下）；按 DPI 缩放。</summary>
+    public int HeaderH => (int)(28 * DeviceDpi / 96f);
 
     /// <summary>标题左侧强调色条。</summary>
     public Color Accent { get; set; } = Theme.Accent;

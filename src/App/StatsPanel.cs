@@ -116,6 +116,7 @@ public sealed class StatsPanel : Control
 
     private static GraphicsPath Rounded(RectangleF r, float radius)
     {
+        if (r.Width < 2 || r.Height < 2) return new GraphicsPath();
         var d = radius * 2;
         var path = new GraphicsPath();
         path.AddArc(r.X, r.Y, d, d, 180, 90);

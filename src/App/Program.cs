@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 namespace UniversalComTester.App;
@@ -25,6 +26,45 @@ internal static class Program
 #else
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 #endif
+        }
+        catch { }
+    }
+
+    /// <summary>兜住未处理异常：写 logs/crash-*.txt，界面上给可读提示，避免白屏崩溃。</summary>
+    private static void InstallCrashHandlers()
+    {
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => ReportCrash(e.Exception, "UI线程");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            ReportCrash(e.ExceptionObject as Exception, "后台线程");
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            ReportCrash(e.Exception, "任务");
+            e.SetObserved();
+        };
+    }
+
+    private static void ReportCrash(Exception? ex, string source)
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "logs");
+        var file = Path.Combine(dir, $"crash-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(file,
+                $"时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n来源：{source}\r\n" +
+                $"进程：{(Environment.Is64BitProcess ? "x64" : "x86")}  DPI：{Environment.GetEnvironmentVariable("__dpi")}\r\n\r\n" +
+                $"{ex}\r\n", new UTF8Encoding(false));
+        }
+        catch { }
+
+        try
+        {
+            MessageBox.Show(
+                $"程序遇到一个内部错误，已记录到：\n{file}\n\n" +
+                $"错误：{ex?.Message}\n\n" +
+                "界面仍可继续操作；如果反复出现，请把上面的日志发给开发者。",
+                "出现内部错误（已记录）", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch { }
     }
@@ -96,6 +136,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
 #endif
         EnsureDpiAware();
+        InstallCrashHandlers();
         HideConsoleIfGui();
         var form = new MainForm(args);
         Application.Run(form);

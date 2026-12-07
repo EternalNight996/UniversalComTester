@@ -692,6 +692,8 @@ public sealed class VisualTestPanel : ScrollableControl
 
     private static GraphicsPath Rounded(Rectangle r, int radius)
     {
+        if (r.Width < 2 || r.Height < 2) return new GraphicsPath();   // 尺寸非法时给空路径
+        radius = Math.Max(1, Math.Min(radius, Math.Min(r.Width, r.Height) / 2));
         var d = radius * 2;
         var path = new GraphicsPath();
         path.AddArc(r.X, r.Y, d, d, 180, 90);

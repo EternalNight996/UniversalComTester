@@ -200,27 +200,29 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             Padding = new Padding(10),
             BackColor = Theme.Bg
         };
+        var dpi = DeviceDpi / 96f;
+        // 5 行：参数(自适) / 操作(自适) / 横幅(固定) / 拓扑(62%) / 日志(38%)
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 104));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, (int)(56 * dpi)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
         // 右侧栏：DB9 引脚 / 结果输出 / 实时统计
         var side = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
-        side.RowStyles.Add(new RowStyle(SizeType.Percent, 44));
-        side.RowStyles.Add(new RowStyle(SizeType.Percent, 34));
-        side.RowStyles.Add(new RowStyle(SizeType.Percent, 22));
+        side.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
+        side.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
+        side.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
 
         var gbDb9 = new ThemeGroupBox { Text = " DB9 实时引脚 ", Dock = DockStyle.Fill, Padding = new Padding(4) };
         Theme.StyleGroup(gbDb9);
-        gbDb9.Controls.Add(PadWrap(_db9, 30));
+        gbDb9.Controls.Add(PadWrap(_db9, (int)(30 * dpi)));
         side.Controls.Add(gbDb9, 0, 0);
 
         var gbResult = new ThemeGroupBox { Text = " 结果输出 ", Dock = DockStyle.Fill, Padding = new Padding(4) };
         Theme.StyleGroup(gbResult);
         SetupResultGrid();
         SetupGrid();          // 隐藏的明细表仍要建列，否则回填行会抛异常
-        gbResult.Controls.Add(PadWrap(_resGrid, 28));
+        gbResult.Controls.Add(PadWrap(_resGrid, (int)(28 * dpi)));
         side.Controls.Add(gbResult, 0, 1);
 
         var gbStats = new ThemeGroupBox { Text = " 实时统计 ", Dock = DockStyle.Fill, Padding = new Padding(4) };
@@ -236,9 +238,10 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         Controls.Add(outer);
 
         // ---- 参数区 ----
-        var gbParam = new ThemeGroupBox { Text = " 模版与参数 ", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
+        var gbParam = new ThemeGroupBox { Text = " 模版与参数 ", Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        gbParam.Padding = new Padding(8, gbParam.HeaderH + 6, 8, 8);
         Theme.StyleGroup(gbParam);
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(4, 30, 4, 4) };
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
         flow.Controls.Add(MkLabel("模版"));
         flow.Controls.Add(_cbModel);
         flow.Controls.Add(_chkSim);
@@ -246,16 +249,15 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         root.Controls.Add(gbParam, 0, 0);
 
         // ---- 操作栏（无端口列表：测哪些口由 comtest.json 决定） ----
-        var gbPort = new ThemeGroupBox { Text = " 操作 ", Dock = DockStyle.Fill, Padding = new Padding(8) };
-        Theme.StyleGroup(gbPort);
+        var gbPort = new ThemeGroupBox { Text = " 操作 ", Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        gbPort.Padding = new Padding(8, gbPort.HeaderH + 6, 8, 8);
         var right = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            Padding = new Padding(4, 30, 4, 4)
+            WrapContents = true
         };
         right.Controls.Add(_btnStart);
         right.Controls.Add(_btnStop);
@@ -298,7 +300,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         _log.ReadOnly = true;
         _log.WordWrap = false;
         _log.ScrollBars = RichTextBoxScrollBars.Vertical;
-        gbLog.Controls.Add(PadWrap(_log, 30));
+        gbLog.Controls.Add(PadWrap(_log, (int)(30 * dpi)));
         root.Controls.Add(gbLog, 0, 4);
 
         // GitHub 主题按钮

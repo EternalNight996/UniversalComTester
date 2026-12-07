@@ -17,16 +17,25 @@ public sealed class FileLogSink : ILogSink, IDisposable
         var safe = string.Join("_", serialNumber.Split(Path.GetInvalidFileNameChars()));
         FilePath = Path.Combine(directory, $"{safe}_{stamp}.log");
         var stream = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.Read);
-        _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+        // 不逐行 flush：测试时每秒几十行，同步刷盘会卡住 UI 线程
+        _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = false };
         _writer.WriteLine($"# Universal COM AutoTester  SN={serialNumber}  开始 {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
     }
+
+    private int _pending;
 
     public void Write(LogLevel level, string port, string message)
     {
         lock (_gate)
         {
             _writer.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {level.ToString().ToUpperInvariant(),-5} {port,-8} {message}");
+            if (++_pending >= 20) { _writer.Flush(); _pending = 0; }   // 每 20 行落盘一次
         }
+    }
+
+    public void Flush()
+    {
+        lock (_gate) { try { _writer.Flush(); _pending = 0; } catch { } }
     }
 
     public void Dispose()

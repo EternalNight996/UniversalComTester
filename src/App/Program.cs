@@ -88,6 +88,11 @@ internal static class Program
             return CliProbe.Run(args);
         }
 
+        if (args.Any(a => a.Equals("--perftest", StringComparison.OrdinalIgnoreCase)))
+        {
+            return PerfTest.Run();
+        }
+
         if (args.Any(a => a.Equals("--cfgtest", StringComparison.OrdinalIgnoreCase)))
         {
             // 构造配置表对话框做冒烟测试（不显示、不写盘）

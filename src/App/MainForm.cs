@@ -41,6 +41,9 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     { Text = "📌 跟随最新", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 30), Margin = new Padding(4, 2, 4, 2) };
     private bool _simGuard;          // 程序内切换仿真时不弹密码
     private bool _adminUnlocked;     // 输过一次密码后，本次运行内不再询问
+    private bool _logScrollPending;  // 日志待滚动（节流用）
+    // 日志先入队，UI 线程每帧批量刷新（避免每条日志一次 BeginInvoke 把消息队列灌满）
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(LogLevel level, string port, string msg)> _logQueue = new();
     private bool _followLatest = true;
     private string _db9Port = "";
     private bool _lastDtr, _lastRts;
@@ -125,6 +128,24 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
 #endif
 
         var uiTimer = new System.Windows.Forms.Timer { Interval = 33 };   // 30fps
+        var perfTick = 0;
+        uiTimer.Tick += (_, _) =>
+        {
+            DrainLogQueue();
+            // 日志滚动节流：每 200ms 最多滚一次（原来每行都滚）
+            if (_logScrollPending)
+            {
+                _logScrollPending = false;
+                if (!_log.IsDisposed)
+                {
+                    _log.SelectionStart = _log.TextLength;
+                    _log.SelectionLength = 0;
+                    _log.ScrollToCaret();
+                }
+            }
+            if (++perfTick % 15 == 0 && _running && VisualTestPanel.LastFrameUs > 0)
+                AppendLog(LogLevel.Info, "PERF", $"拓扑单帧 {VisualTestPanel.LastFrameUs / 1000.0:F2} ms");
+        };
         uiTimer.Tick += (_, _) =>
         {
             // 只重绘需要动的区域：有引脚活动刷整块，仅数据流动时只刷底部箭头区
@@ -835,6 +856,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         }
         finally
         {
+            DrainLogQueue();          // 收尾：把队列里剩下的日志刷完
             _running = false;
             _btnStart.Enabled = true;
             _btnStop.Enabled = false;
@@ -979,6 +1001,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         }
         finally
         {
+            DrainLogQueue();          // 收尾：把队列里剩下的日志刷完
             _running = false;
             _btnStart.Enabled = true;
             _btnFixture.Enabled = true;
@@ -1177,16 +1200,24 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
 
     public void Write(LogLevel level, string port, string message)
     {
-        if (!IsHandleCreated || IsDisposed) return;
-        try
-        {
-            BeginInvoke(new Action(() => AppendLog(level, port, message)));
-        }
-        catch (ObjectDisposedException) { }
-        catch (InvalidOperationException) { }
+        if (IsDisposed) return;
+        // 只入队，绝不碰 UI：调用方可能是引擎线程，每帧由定时器统一排空
+        if (_logQueue.Count < 20000) _logQueue.Enqueue((level, port, message));
     }
 
-    private void AppendLog(LogLevel level, string port, string message)
+    /// <summary>把队列里的日志一次性刷进 RichTextBox（每帧最多一批）。</summary>
+    private void DrainLogQueue()
+    {
+        if (_log.IsDisposed || _logQueue.IsEmpty) return;
+
+        var max = 400;   // 单帧上限，防止一次卡太久
+        while (max-- > 0 && _logQueue.TryDequeue(out var e))
+            AppendLogCore(e.level, e.port, e.msg);
+    }
+
+    private void AppendLog(LogLevel level, string port, string message) => AppendLogCore(level, port, message);
+
+    private void AppendLogCore(LogLevel level, string port, string message)
     {
         if (_log.IsDisposed) return;
         var color = level switch
@@ -1196,17 +1227,19 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             LogLevel.Error => CErr,
             _ => CInfo
         };
+        // 一行只做 2 次 AppendText（原来 4 次），滚动交给定时器节流
+        if (_log.Lines.Length > 6000)
+        {
+            // 太长会越来越慢：一次性砍掉前半
+            var keep = string.Join(Environment.NewLine, _log.Lines, _log.Lines.Length - 3000, 3000);
+            _log.Text = "…（较早日志已省略）" + Environment.NewLine + keep;
+        }
         _log.SelectionStart = _log.TextLength;
         _log.SelectionLength = 0;
         _log.SelectionColor = CDim;
-        _log.AppendText($"{DateTime.Now:HH:mm:ss.fff} ");
-        _log.SelectionColor = color;
-        _log.AppendText($"{level.ToString().ToUpperInvariant(),-5} ");
-        _log.SelectionColor = CDim;
-        _log.AppendText($"{port,-6} ");
+        _log.AppendText($"{DateTime.Now:HH:mm:ss.fff} {level.ToString().ToUpperInvariant(),-5} {port,-6} ");
         _log.SelectionColor = color;
         _log.AppendText(message + Environment.NewLine);
-        _log.SelectionStart = _log.TextLength;
-        _log.ScrollToCaret();
+        _logScrollPending = true;
     }
 }

@@ -44,6 +44,16 @@ public sealed class VisualTestPanel : ScrollableControl
         public long AtFwdFail, AtRevFail;   // 失败时刻（驱动红色告警动画）
     }
 
+    // ---- 静态层缓存：卡片底/节点/文字只画一次，每帧只叠加能量球 ----
+    private Bitmap? _bg;
+    private Graphics? _bgG;
+    private string _bgKey = "";
+    private bool _animOnly;   // true = 只画动态元素
+
+    /// <summary>最近一帧绘制耗时（微秒），供日志诊断用。</summary>
+    public static long LastFrameUs;
+    private static readonly System.Diagnostics.Stopwatch FrameWatch = new();
+
     private readonly List<(string key, Rectangle rect)> _hitRects = new();
     private readonly List<string> _order = new();
     private readonly Dictionary<string, Card> _cards = new();
@@ -93,7 +103,9 @@ public sealed class VisualTestPanel : ScrollableControl
         Invalidate();
     }
 
-    public void SetHint(string hint) { _hint = hint; Invalidate(); }
+    public void SetHint(string hint) { _hint = hint; _bgKey = ""; Invalidate(); }
+
+    private void DropCache() { _bgKey = ""; }
 
     public bool HasAnim
     {
@@ -123,24 +135,24 @@ public sealed class VisualTestPanel : ScrollableControl
 
     public void SetState(string key, CardState state)
     {
-        if (_cards.TryGetValue(key, out var c)) { c.State = state; Invalidate(); }
+        if (_cards.TryGetValue(key, out var c)) { c.State = state; DropCache(); Invalidate(); }
     }
 
     public void SetLevel(string key, string level)
     {
-        if (_cards.TryGetValue(key, out var c)) { c.Level = level; Invalidate(); }
+        if (_cards.TryGetValue(key, out var c)) { c.Level = level; DropCache(); Invalidate(); }
     }
 
     public void SetOutputs(string key, bool dtr, bool rts)
     {
         if (!_cards.TryGetValue(key, out var c)) return;
         c.Dtr = dtr; c.Rts = rts; c.State = CardState.Testing;
-        Invalidate();
+        DropCache(); Invalidate();
     }
 
     public void SetPins(string key, PinState pins)
     {
-        if (_cards.TryGetValue(key, out var c)) { c.Pins = pins; Invalidate(); }
+        if (_cards.TryGetValue(key, out var c)) { c.Pins = pins; DropCache(); Invalidate(); }
     }
 
     public void SetDirection(string key, string from, string to, bool? ok)
@@ -176,10 +188,22 @@ public sealed class VisualTestPanel : ScrollableControl
         if (!_cards.TryGetValue(key, out var c)) return;
         c.Code = code;
         c.State = pass ? (afterRetry ? CardState.Warn : CardState.Pass) : CardState.Fail;
-        Invalidate();
+        DropCache(); Invalidate();
     }
 
     // ------------------------------------------------------------- 绘制
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _bgG?.Dispose();
+            _bg?.Dispose();
+            _bgG = null;
+            _bg = null;
+        }
+        base.Dispose(disposing);
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -188,22 +212,136 @@ public sealed class VisualTestPanel : ScrollableControl
 
     private void PaintSafe(PaintEventArgs e)
     {
+        FrameWatch.Restart();
+        try { PaintCore(e); }
+        finally { FrameWatch.Stop(); LastFrameUs = FrameWatch.ElapsedTicks * 1_000_000L / System.Diagnostics.Stopwatch.Frequency; }
+    }
+
+    private void PaintCore(PaintEventArgs e)
+    {
         var g = e.Graphics;
         var s = g.DpiX / 96f;
+        var avail = Math.Min(ClientSize.Width, Parent?.ClientSize.Width ?? ClientSize.Width);
+        var W = avail / s - 10;
+        var H = ClientSize.Height / s;
+        if (W < 20 || H < 20) return;
+
+        // 位图缓存只在高缩放比不高时用：200% 下 325 万像素的拷贝比重画还贵
+        var useCache = s <= 1.5f;
+
+        if (useCache)
+        {
+            var key = BuildCacheKey(W, H);
+            if (_bg is null || _bgKey != key) RebuildCache(W, H, s);
+        }
+
         g.TranslateTransform(AutoScrollPosition.X, AutoScrollPosition.Y);
         g.ScaleTransform(s, s);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var avail = Math.Min(ClientSize.Width, Parent?.ClientSize.Width ?? ClientSize.Width);
-        var W = avail / s - 10;   // 取父容器可见宽度，避免右列被裁
-        var H = ClientSize.Height / s;
-        g.Clear(Bg);
+        g.InterpolationMode = InterpolationMode.Low;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
 
+        if (useCache && _bg is not null)
+        {
+            g.DrawImage(_bg, 0, 0, W, H);
+        }
+        else
+        {
+            // 不用缓存：先把静态层直绘一遍
+            _animOnly = false;
+            try { DrawLayer(g, W, H); } catch { }
+            finally { _animOnly = false; }
+        }
+
+        // 动态层：呼吸光晕 + 轨道 + 能量球
+        _animOnly = true;
+        try { DrawLayer(g, W, H); }
+        catch { }
+        finally { _animOnly = false; }
+    }
+
+    /// <summary>
+    /// 性能基准：cached=true 走真实渲染路径（静态层位图命中），
+    /// cached=false 模拟优化前（每帧重建全部）。
+    /// </summary>
+    public void BenchmarkPaint(Graphics g, int w, int h, bool cached)
+    {
+        var s = g.DpiX / 96f;
+        g.ResetTransform();
+        g.ScaleTransform(s, s);
+
+        if (!cached)
+        {
+            // 优化前：每帧把静态+动态全画一遍
+            _animOnly = false;
+            DrawLayer(g, w, h);
+            _animOnly = true;
+            DrawLayer(g, w, h);
+            _animOnly = false;
+            return;
+        }
+
+        // 优化后：静态层命中缓存 → 一次位图拷贝 + 只画动态层
+        var key = BuildCacheKey(w, h);
+        if (_bg is null || _bgKey != key) RebuildCache(w, h, s);
+        g.InterpolationMode = InterpolationMode.Low;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        if (_bg is not null) g.DrawImage(_bg, 0, 0, w, h);
+
+        _animOnly = true;
+        try { DrawLayer(g, w, h); }
+        finally { _animOnly = false; }
+    }
+
+    /// <summary>缓存键：尺寸 + 所有影响静态显示的状态。</summary>
+    private string BuildCacheKey(float W, float H)
+    {
+        var sb = new System.Text.StringBuilder(96);
+        sb.Append((int)W).Append('|').Append((int)H)
+          .Append('|').Append(_mode).Append('|').Append(_hint).Append('|').Append(_selected);
+        foreach (var k in _order)
+        {
+            if (!_cards.TryGetValue(k, out var c)) continue;
+            sb.Append('|').Append(c.Key).Append((int)c.State).Append(c.Level).Append(c.Code)
+              .Append(c.Selected ? 'S' : '-').Append(c.Pair ? 'P' : '-')
+              .Append(c.Pins.Dcd ? '1' : '0').Append(c.Pins.Dsr ? '1' : '0')
+              .Append(c.Pins.Cts ? '1' : '0').Append(c.Pins.Ri ? '1' : '0')
+              .Append('|').Append(c.TxBytes).Append('/').Append(c.RxBytes);
+        }
+        return sb.ToString();
+    }
+
+    private void RebuildCache(float W, float H, float s)
+    {
+        var pw = Math.Max(1, (int)Math.Ceiling(W * s));
+        var ph = Math.Max(1, (int)Math.Ceiling(H * s));
+        _bgG?.Dispose();
+        _bg?.Dispose();
+        _bg = new Bitmap(pw, ph, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        _bgG = Graphics.FromImage(_bg);
+        _bgG.ScaleTransform(s, s);
+        _bgG.SmoothingMode = SmoothingMode.AntiAlias;
+        _bgG.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        _bgG.Clear(Bg);
+
+        _animOnly = false;
+        try { DrawLayer(_bgG, W, H); }
+        catch { }
+        finally { _animOnly = false; }
+
+        _bgKey = BuildCacheKey(W, H);
+    }
+
+    /// <summary>画标题与所有卡片；_animOnly 决定只画静态部分还是只画动态部分。</summary>
+    private void DrawLayer(Graphics g, float W, float H)
+    {
         DrawText(g, _mode, 10, 4, 10.5f, Ink, FontStyle.Bold);
         if (W > 420) DrawText(g, _hint, 10, 22, 8.5f, Muted, FontStyle.Regular);
 
         if (_order.Count == 0)
         {
-            DrawText(g, "点『开始测试』后，这里实时画出端口连接与数据流向", 10, 40, 9f, Muted, FontStyle.Regular);
+            if (!_animOnly)
+                DrawText(g, "点『开始测试』后，这里实时画出端口连接与数据流向", 10, 40, 9f, Muted, FontStyle.Regular);
             return;
         }
 
@@ -226,10 +364,10 @@ public sealed class VisualTestPanel : ScrollableControl
             : Math.Max(110, Math.Min(190, hFit));
 
         var contentH = top + rows * h + gap * (rows - 1) + 8;
-        if (Math.Abs(AutoScrollMinSize.Height - contentH * s) > 2)
-            AutoScrollMinSize = new Size(0, (int)(contentH * s));
+        if (!_animOnly && Math.Abs(AutoScrollMinSize.Height - contentH * (DeviceDpi / 96f)) > 2)
+            AutoScrollMinSize = new Size(0, (int)(contentH * (DeviceDpi / 96f)));
 
-        _hitRects.Clear();
+        if (!_animOnly) _hitRects.Clear();
         for (var i = 0; i < _order.Count; i++)
         {
             var row = i / perRow;
@@ -237,7 +375,7 @@ public sealed class VisualTestPanel : ScrollableControl
             var rect = new Rectangle(10 + col * (cardW + gap), top + row * (h + gap), cardW, h);
             var card = _cards[_order[i]];
             card.Selected = _order[i] == _selected;
-            _hitRects.Add((_order[i], rect));
+            if (!_animOnly) _hitRects.Add((_order[i], rect));
             if (compact) DrawCompact(g, rect, card);
             else DrawWide(g, rect, card);
         }
@@ -265,21 +403,46 @@ public sealed class VisualTestPanel : ScrollableControl
     private void DrawWide(Graphics g, Rectangle r, Card c)
     {
         var (edge, fill) = Palette(c.State);
-        // 测试中：外圈呼吸光晕
-        if (c.State == CardState.Testing)
+        var now = Clock.Millis();
+
+        var topoTop = r.Y + 26;
+        var bodyH = r.Height - 26;
+        var nodeH = Math.Max(26, Math.Min(38, (int)(bodyH * 0.34f)));
+        var midY = topoTop + bodyH / 2 + 2;
+
+        // ---------------- 动态层：只画呼吸光晕 + 轨道 + 能量球 ----------------
+        if (_animOnly)
         {
-            var pulse = 0.55f + 0.45f * (float)Math.Sin(Clock.Millis() / 260.0);
-            using var glowPath = Rounded(Rectangle.Inflate(r, 3, 3), 11);
-            using var gp = new GraphicsPath();
-            gp.AddPath(glowPath, false);
-            using var pb = new PathGradientBrush(gp)
+            if (c.State == CardState.Testing)
             {
-                CenterColor = Color.FromArgb((int)(90 * pulse), edge),
-                SurroundColors = new[] { Color.FromArgb(0, edge) }
-            };
-            g.FillPath(pb, glowPath);
+                var pulse = 0.55f + 0.45f * (float)Math.Sin(now / 260.0);
+                var ga = (int)(95 * pulse);
+                if (ga > 4)
+                {
+                    using var pen = new Pen(Color.FromArgb(ga, edge), 3f);
+                    using var path = Rounded(r, 8);
+                    g.DrawPath(pen, path);
+                }
+            }
+
+            if (!c.Pair)
+            {
+                var ledBand = 26;
+                var sMidY = topoTop + (int)((bodyH - ledBand) / 2f);
+                var node0 = new Rectangle(r.X + 14, sMidY - nodeH / 2, 76, nodeH);
+                DrawSelfLoop(g, node0, c.State, now - c.AtData);
+            }
+            else
+            {
+                var left = new Rectangle(r.X + 14, midY - nodeH / 2, 76, nodeH);
+                var right = new Rectangle(r.Right - 14 - 76, midY - nodeH / 2, 76, nodeH);
+                var arcH = Math.Max(14f, Math.Min(34f, bodyH * 0.20f));
+                DrawLink(g, left, right, c, now, arcH);
+            }
+            return;
         }
 
+        // ---------------- 静态层：卡片底 / 边框 / 节点 / 文字 ----------------
         using (var path = Rounded(r, 8))
         using (var b = new LinearGradientBrush(
                    new PointF(r.X, r.Y), new PointF(r.X, r.Bottom),
@@ -297,19 +460,12 @@ public sealed class VisualTestPanel : ScrollableControl
         DrawText(g, c.Key, r.X + 10, r.Y + 5, 9.5f, Ink, FontStyle.Bold);
         DrawTextRight(g, badge, r.Right - 10, r.Y + 6, 8f, edge, FontStyle.Bold);
 
-        var topoTop = r.Y + 26;
-        var bodyH = r.Height - 26;
-        var nodeH = Math.Max(26, Math.Min(38, (int)(bodyH * 0.34f)));
-        var midY = topoTop + bodyH / 2 + 2;
-
         if (!c.Pair)
         {
-            // 单口回环：端口自环，TX 出去绕回来进 RX
             var ledBand = 26;
             var sMidY = topoTop + (int)((bodyH - ledBand) / 2f);
             var node = new Rectangle(r.X + 14, sMidY - nodeH / 2, 76, nodeH);
             DrawNode(g, node, c.A, c.State);
-            DrawSelfLoop(g, node, c.State, Clock.Millis() - c.AtData);
 
             var px = r.X + 14;
             var py = r.Bottom - ledBand;
@@ -323,13 +479,10 @@ public sealed class VisualTestPanel : ScrollableControl
         }
         else
         {
-            // 串口对：两个端口 + 上弧(正向) 下弧(反向)
             var left = new Rectangle(r.X + 14, midY - nodeH / 2, 76, nodeH);
             var right = new Rectangle(r.Right - 14 - 76, midY - nodeH / 2, 76, nodeH);
             DrawNode(g, left, c.A, c.State);
             DrawNode(g, right, c.B, c.State);
-            var arcH = Math.Max(14f, Math.Min(34f, bodyH * 0.20f));
-            DrawLink(g, left, right, c, Clock.Millis(), arcH);
         }
 
         if (c.Code is not null)
@@ -395,19 +548,30 @@ public sealed class VisualTestPanel : ScrollableControl
         var eased = (float)(0.5 - 0.5 * Math.Cos(phase * Math.PI * 2)) * 0.15f + phase * 0.85f;
         var ballX = forward ? x0 + span * eased : x1 - span * eased;
 
-        // 轨道：短划线，球走过的部分点亮
-        const float dash = 6f, gap = 5f;
-        for (var x = x0; x < x1 - 1; x += dash + gap)
+        // 轨道：一次画两段虚线（已走过亮 / 未走过暗）
+        // 正向从 x0→x1：球左边是已走；反向从 x1→x0：球右边是已走
+        if (!bad)
         {
-            var segEnd = Math.Min(x + dash, x1);
-            var passed = forward ? segEnd <= ballX : x >= ballX;
-            var lit = passed && !idle && !bad;
-            var penColor = bad
-                ? (passed ? Fail : Color.FromArgb(70, Fail))
-                : lit ? color : Color.FromArgb(idle ? 90 : 60, color);
-            using var p = new Pen(penColor, lit ? 2.8f : 1.6f)
-            { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawLine(p, x, y, segEnd, y);
+            var litStart = forward ? x0 : ballX;
+            var litEnd = forward ? ballX : x1;
+            var dimStart = forward ? ballX : x0;
+            var dimEnd = forward ? x1 : ballX;
+
+            if (litEnd - litStart > 1)
+            {
+                using var lp = DashPen(color, 2.8f);
+                g.DrawLine(lp, Math.Max(x0, litStart), y, Math.Min(x1, litEnd), y);
+            }
+            if (dimEnd - dimStart > 1)
+            {
+                using var dp2 = DashPen(Color.FromArgb(105, color), 1.7f);
+                g.DrawLine(dp2, Math.Max(x0, dimStart), y, Math.Min(x1, dimEnd), y);
+            }
+        }
+        else
+        {
+            using var p = DashPen(Color.FromArgb(120, Fail), 2.2f);
+            g.DrawLine(p, x0, y, x1, y);
         }
 
         // 终点箭头
@@ -601,6 +765,23 @@ public sealed class VisualTestPanel : ScrollableControl
     private void DrawCompact(Graphics g, Rectangle r, Card c)
     {
         var (edge, fill) = Palette(c.State);
+
+        if (_animOnly)
+        {
+            // 动态层：只画轨道与球
+            var animNode = new Rectangle(r.X + 12, r.Y + 26, 56, 22);
+            if (c.Pair)
+            {
+                var animNode2 = new Rectangle(r.X + 12 + 62, r.Y + 26, 56, 22);
+                DrawLinkSmall(g, animNode, animNode2, c, Clock.Millis());
+            }
+            else
+            {
+                DrawSelfLoopSmall(g, animNode, c.State, Clock.Millis() - c.AtData);
+            }
+            return;
+        }
+
         using (var path = Rounded(r, 7))
         using (var b = new SolidBrush(fill))
         using (var p = new Pen(edge, c.State == CardState.Testing ? 2.2f : 1.3f))
@@ -621,16 +802,11 @@ public sealed class VisualTestPanel : ScrollableControl
         DrawText(g, lv, r.Right - 78, r.Y + 6, 7.5f, edge, FontStyle.Bold);
 
         var node = new Rectangle(r.X + 12, r.Y + 26, 56, 22);
-        DrawNode(g, node, c.Pair ? c.A : c.A, c.State);
+        DrawNode(g, node, c.A, c.State);
         if (c.Pair)
         {
             var node2 = new Rectangle(r.X + 12 + 62, r.Y + 26, 56, 22);
             DrawNode(g, node2, c.B, c.State);
-            DrawLinkSmall(g, node, node2, c, Clock.Millis());
-        }
-        else
-        {
-            DrawSelfLoopSmall(g, node, c.State, Clock.Millis() - c.AtData);
         }
 
         if (c.Code is not null)
@@ -696,6 +872,20 @@ public sealed class VisualTestPanel : ScrollableControl
         using var b = new SolidBrush(color);
         var size = g.MeasureString(s, f);
         g.DrawString(s, f, b, box.X + (box.Width - size.Width) / 2f, box.Y + (box.Height - size.Height) / 2f);
+    }
+
+    /// <summary>预配置的虚线笔（6px 划、5px 空），免去逐段绘制。</summary>
+    private static Pen DashPen(Color c, float width)
+    {
+        // DashPattern 的单位是「线宽的倍数」，所以要按宽度反算才能得到 6px 划 / 5px 空
+        var w = Math.Max(0.8f, width);
+        return new Pen(c, w)
+        {
+            DashStyle = DashStyle.Custom,
+            DashPattern = new[] { 6f / w, 5f / w },
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
     }
 
     private static GraphicsPath Rounded(Rectangle r, int radius)

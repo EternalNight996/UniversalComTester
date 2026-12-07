@@ -124,10 +124,14 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
 
 #endif
 
-        var uiTimer = new System.Windows.Forms.Timer { Interval = 50 };
+        var uiTimer = new System.Windows.Forms.Timer { Interval = 33 };   // 30fps
         uiTimer.Tick += (_, _) =>
         {
-            if (_db9.HasActivity || _db9.HasFlow) _db9.Invalidate();
+            // 只重绘需要动的区域：有引脚活动刷整块，仅数据流动时只刷底部箭头区
+            if (_db9.HasActivity) _db9.Invalidate();
+            else if (_db9.HasFlow)
+                _db9.Invalidate(new Rectangle(0, Math.Max(0, _db9.Height - (int)(90 * (DeviceDpi / 96f))),
+                    _db9.Width, (int)(90 * (DeviceDpi / 96f))));
             if (_visual.HasAnim) _visual.Invalidate();
         };
         uiTimer.Start();

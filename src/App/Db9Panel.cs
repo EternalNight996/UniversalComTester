@@ -346,14 +346,15 @@ public sealed class Db9Panel : Control
                 new PointF(lx1 - 2, y + 10)
             });
 
-        // 动态流动：三颗小三角沿箭头移动
+        // 动态流动：三颗小三角沿箭头移动（缓动，端点稍慢）
         if (active)
         {
             var phase = (Clock.Millis() % 900) / 900f;
             var span = lx1 - lx0;
             for (var i = 0; i < 3; i++)
             {
-                var t = (phase + i / 3f) % 1f;
+                var raw = (phase + i / 3f) % 1f;
+                var t = (float)(0.5 - 0.5 * Math.Cos(raw * Math.PI * 2)) * 0.2f + raw * 0.8f;
                 var x = lx0 + span * t;
                 using var b = new SolidBrush(color);
                 g.FillPolygon(b, new[]

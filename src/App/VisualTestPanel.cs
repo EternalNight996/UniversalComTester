@@ -370,9 +370,9 @@ public sealed class VisualTestPanel : ScrollableControl
 
         var testing = c.State == CardState.Testing;
         // 上轨：A → B（正向）
-        DrawRail(g, x0, x1, midY - gap, c.Forward, c.AtFwd, c.AtFwdFail, now, true, testing);
-        // 下轨：B → A（反向）
-        DrawRail(g, x0, x1, midY + gap, c.Backward, c.AtRev, c.AtRevFail, now, false, testing);
+        DrawRail(g, x0, x1, midY - gap, c.Forward, c.AtFwd, c.AtFwdFail, now, true, testing, 0f);
+        // 下轨：B → A（反向），相位偏移 0.37 圈，避免两条球齐步走
+        DrawRail(g, x0, x1, midY + gap, c.Backward, c.AtRev, c.AtRevFail, now, false, testing, 0.37f);
     }
 
     /// <summary>
@@ -380,7 +380,7 @@ public sealed class VisualTestPanel : ScrollableControl
     /// ok=null 未测；true 通过；false 失败（红色点线 + ✕）。
     /// </summary>
     private void DrawRail(Graphics g, float x0, float x1, float y, bool? ok, long at, long failAt,
-        long now, bool forward, bool testing = false)
+        long now, bool forward, bool testing = false, float phaseOffset = 0f)
     {
         var bad = ok == false;
         var good = ok == true;
@@ -390,8 +390,10 @@ public sealed class VisualTestPanel : ScrollableControl
 
         var active = now - at < AnimMs;
         var period = active ? 1000 : 2600;
-        var phase = (now % period) / (float)period;
-        var ballX = forward ? x0 + span * phase : x1 - span * phase;
+        var phase = ((now % period) / (float)period + phaseOffset) % 1f;
+        // 轻微缓动：中段快、两端稍慢，像真的电流在跑
+        var eased = (float)(0.5 - 0.5 * Math.Cos(phase * Math.PI * 2)) * 0.15f + phase * 0.85f;
+        var ballX = forward ? x0 + span * eased : x1 - span * eased;
 
         // 轨道：短划线，球走过的部分点亮
         const float dash = 6f, gap = 5f;
@@ -495,8 +497,9 @@ public sealed class VisualTestPanel : ScrollableControl
         // 测试中 / 有数据：能量球沿轨道跑
         var period = active ? 900 : 2400;
         var phase = (now % period) / (float)period;
-        // 来回跑：前半程去，后半程回
-        var t = phase < 0.5f ? phase * 2 : (1 - phase) * 2;
+        // 来回跑：前半程去、后半程回；用 sin 缓动让端点自然减速（不是机械匀速）
+        var raw = phase < 0.5f ? phase * 2 : (1 - phase) * 2;
+        var t = (float)(0.5 - 0.5 * Math.Cos(raw * Math.PI));   // ease-in-out
         var ballX = x0 + (x1 - x0) * t;
 
         const float dash = 6f, gap = 5f;

@@ -55,12 +55,19 @@ internal sealed class ConfigTableForm : Form
     private readonly CheckBox _chkRequireFixture = new() { Text = "测产品前必须做治具自检", AutoSize = true };
     private readonly NumericUpDown _numFixtureHours = new() { Minimum = 1, Maximum = 48, Value = 8, Width = 60 };
 
-    public ConfigTableForm(string configDir)
+    /// <param name="configDir">config 目录。</param>
+    /// <param name="editPath">
+    /// 要编辑的模版文件；传 null 时编辑 comtest.json。
+    /// 必须跟随主界面当前选中的模版，否则改了压力测试却存进 comtest.json。
+    /// </param>
+    public ConfigTableForm(string configDir, string? editPath = null)
     {
-        _path = Path.Combine(configDir, "comtest.json");
+        var fallback = Path.Combine(configDir, "comtest.json");
+        _path = !string.IsNullOrWhiteSpace(editPath) && File.Exists(editPath) ? editPath! : fallback;
         _ports = PlatformPorts.Discover().ToList();
 
-        Text = "配置表 · 全部参数";
+        // 标题里写明在改哪个文件，避免改错地方
+        Text = $"配置表 · {Path.GetFileName(_path)}";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(760, 540);
         MinimumSize = new Size(640, 440);
@@ -334,6 +341,12 @@ internal sealed class ConfigTableForm : Form
             howCell.Style.ForeColor = isPair ? Color.FromArgb(9, 105, 218) : Color.FromArgb(110, 119, 129);
         }
     }
+
+    /// <summary>当前正在编辑的配置文件全路径（命令行校验用）。</summary>
+    public string EditingFile => _path;
+
+    /// <summary>表格里有效的测试项行数（命令行校验用）。</summary>
+    public int RowCount => CollectRows().Count;
 
     // ------------------------------------------------------------ 读写
 

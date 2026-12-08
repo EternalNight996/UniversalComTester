@@ -197,7 +197,8 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             {
                 try
                 {
-                    using var dlg = new ConfigTableForm(_configDir);
+                    var target = (_cbModel.SelectedItem as ModelItem)?.Path;
+                    using var dlg = new ConfigTableForm(_configDir, target);
                     dlg.ShowDialog(this);
                 }
                 catch (Exception ex)
@@ -368,11 +369,28 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
                 return;
             }
             if (!AskAdmin()) return;
-            using var dlg = new ConfigTableForm(_configDir);
+
+            // 编辑的必须是「当前选中的模版」，否则改了压力测试却写进 comtest.json
+            var current = (_cbModel.SelectedItem as ModelItem)?.Path;
+            var keepName = current is null ? null : Path.GetFileName(current);
+            if (current is not null)
+                AppendLog(LogLevel.Info, "CFG", $"打开配置表，正在编辑：{current}");
+
+            using var dlg = new ConfigTableForm(_configDir, current);
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
-            // 配置表内可能存过模版，这里统一重新扫一遍
+
+            // 配置表内可能存过新模版，重新扫一遍，并把选中项恢复到刚才那个
             LoadModels();
-            AppendLog(LogLevel.Ok, "CFG", "配置表已保存，拓扑已按新配置刷新");
+            if (keepName is not null)
+            {
+                for (var i = 0; i < _cbModel.Items.Count; i++)
+                {
+                    if (_cbModel.Items[i] is ModelItem mi &&
+                        Path.GetFileName(mi.Path).Equals(keepName, StringComparison.OrdinalIgnoreCase))
+                    { _cbModel.SelectedIndex = i; break; }
+                }
+            }
+            AppendLog(LogLevel.Ok, "CFG", $"配置表已保存到 {Path.GetFileName(current ?? "comtest.json")}，拓扑已刷新");
         };
         _btnLock.Click += (_, _) => ToggleLock();
         _visual.PortClicked += key =>

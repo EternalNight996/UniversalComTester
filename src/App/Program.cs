@@ -98,8 +98,14 @@ internal static class Program
             // 构造配置表对话框做冒烟测试（不显示、不写盘）
             try
             {
-                using var f2 = new ConfigTableForm(configDir);
-                Console.WriteLine("[OK] 配置表对话框构建成功（三个页签）");
+                // --cfgtest 后可跟一个模版文件名，验证配置表打开的是不是那个文件
+                var ci = Array.FindIndex(args, a => a.Equals("--cfgtest", StringComparison.OrdinalIgnoreCase));
+                var probe = ci >= 0 && ci + 1 < args.Length ? args[ci + 1] : null;
+                var editPath = probe is null ? null : Path.Combine(configDir, probe);
+                using var f2 = new ConfigTableForm(configDir, editPath);
+                Console.WriteLine($"[OK] 配置表对话框构建成功（三个页签）");
+                Console.WriteLine($"[文件] {f2.EditingFile}");
+                Console.WriteLine($"[行数] {f2.RowCount}");
                 return 0;
             }
             catch (Exception ex)

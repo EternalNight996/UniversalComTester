@@ -78,10 +78,25 @@ internal sealed class ConfigTableForm : Form
             Padding = new Padding(10, 8, 10, 8)
         };
         var btnSave = new Button { Text = "保存并应用", AutoSize = true, MinimumSize = new Size(112, 32) };
+        var btnSaveAs = new Button { Text = "💾 存为模版", AutoSize = true, MinimumSize = new Size(104, 32) };
+        var btnReload = new Button { Text = "⟳ 重载", AutoSize = true, MinimumSize = new Size(84, 32) };
         var btnCancel = new Button { Text = "取消", AutoSize = true, MinimumSize = new Size(76, 32) };
+
         btnSave.Click += (_, _) => { if (Save()) { DialogResult = DialogResult.OK; Close(); } };
+        btnSaveAs.Click += (_, _) => SaveAsTemplate();
+        btnReload.Click += (_, _) =>
+        {
+            var ans = MessageBox.Show(this, "放弃当前未保存的修改，从磁盘重新读取？", "重载",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            if (ans != DialogResult.OK) return;
+            Load_(_path);
+            MessageBox.Show(this, $"已重新读取：\r\n{_path}", "重载", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
         btnCancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
+
         bar.Controls.Add(btnSave);
+        bar.Controls.Add(btnSaveAs);
+        bar.Controls.Add(btnReload);
         bar.Controls.Add(btnCancel);
 
         Controls.Add(tabs);
@@ -399,7 +414,39 @@ internal sealed class ConfigTableForm : Form
         if (i >= 0) cb.SelectedIndex = i;
     }
 
-    private bool Save()
+    /// <summary>把当前表格内容另存成 config\\&lt;名称&gt;.json，不动 comtest.json。</summary>
+    private void SaveAsTemplate()
+    {
+        var rows = CollectRows();
+        if (rows.Count == 0)
+        {
+            MessageBox.Show(this, "表格是空的，没有可保存的内容。", "存为模版", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        using var prompt = new PromptForm("存为模版", "模版名称（存成 config\\<名称>.json）：", "我的模版");
+        if (prompt.ShowDialog(this) != DialogResult.OK || prompt.Value.Trim().Length == 0) return;
+
+        var name = string.Join("_", prompt.Value.Trim().Split(Path.GetInvalidFileNameChars()));
+        var target = Path.Combine(Path.GetDirectoryName(_path)!, name + ".json");
+
+        var model = _txtModel.Text.Trim();
+        if (model.Length == 0) model = name;
+        var json = BuildJson(rows, model);
+        try
+        {
+            File.WriteAllText(target, json, new UTF8Encoding(false));
+            MessageBox.Show(this, $"已存为模版：\r\n{target}\r\n\r\n回到主界面点『⟳ 重载』即可看到它。",
+                "存为模版", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"保存模版失败：{ex.Message}", "存为模版", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    /// <summary>把表格里的有效行收集起来。</summary>
+    private List<(string port, string mode, string peer)> CollectRows()
     {
         var rows = new List<(string port, string mode, string peer)>();
         foreach (DataGridViewRow r in _grid.Rows)
@@ -411,6 +458,12 @@ internal sealed class ConfigTableForm : Form
                       (r.Cells["mode"].Value as string ?? "RS485").ToUpperInvariant(),
                       NormalizePeer(r.Cells["peer"].Value as string)));
         }
+        return rows;
+    }
+
+    private bool Save()
+    {
+        var rows = CollectRows();
 
         if (rows.Count == 0)
         {
@@ -429,10 +482,25 @@ internal sealed class ConfigTableForm : Form
             if (ans != DialogResult.Yes) return false;
         }
 
+        var sb = BuildJson(rows, _txtModel.Text);
+        try
+        {
+            File.WriteAllText(_path, sb, new UTF8Encoding(false));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"保存失败：{ex.Message}", "配置表", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
+    }
+
+    private string BuildJson(List<(string port, string mode, string peer)> rows, string model)
+    {
         var sb = new StringBuilder();
         sb.AppendLine("{");
         sb.AppendLine("  // 由界面『配置表』生成，也可以直接手改");
-        sb.AppendLine($"  \"model\": \"{Esc(_txtModel.Text)}\",");
+        sb.AppendLine($"  \"model\": \"{Esc(model)}\",");
         sb.AppendLine($"  \"station\": \"{Esc(_txtStation.Text)}\",");
         sb.AppendLine($"  \"baud\": {_cbBaud.SelectedItem},");
         sb.AppendLine($"  \"retry\": {_numRetry.Value},");
@@ -471,17 +539,7 @@ internal sealed class ConfigTableForm : Form
         }
         sb.AppendLine("  ]");
         sb.AppendLine("}");
-
-        try
-        {
-            File.WriteAllText(_path, sb.ToString(), new UTF8Encoding(false));
-            return true;
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"保存失败：{ex.Message}", "配置表", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return false;
-        }
+        return sb.ToString();
     }
 
     /// <summary>对端口归一：占位符或与自身相同都视为"无对端"（单口回环）。</summary>

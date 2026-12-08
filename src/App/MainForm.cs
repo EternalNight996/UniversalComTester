@@ -32,21 +32,18 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     private readonly Button _btnNone = new()
     { Text = "全不选", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(70, 30), Margin = new Padding(4, 2, 4, 2) };
     private readonly Button _btnFixture = new()
-    { Text = "🔧 治具自检", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 36), Margin = new Padding(4, 2, 4, 2) };
-    private readonly Button _btnSaveTpl = new()
-    { Text = "🔒 存为模版", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 32), Margin = new Padding(4, 2, 4, 2) };
-    private readonly Button _btnReload = new()
-    { Text = "⟳ 重载配置", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 32), Margin = new Padding(4, 2, 4, 2) };
+    { Text = "● 治具自检", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 36), Margin = new Padding(4, 2, 4, 2) };
     private readonly Button _btnCfgTable = new()
-    { Text = "🔒 配置表", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(92, 32), Margin = new Padding(4, 2, 4, 2) };
-    private readonly Button _btnFollow = new()
-    { Text = "📌 跟随最新", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 30), Margin = new Padding(4, 2, 4, 2) };
+    { Text = "⚙ 配置表", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(92, 32), Margin = new Padding(4, 2, 4, 2) };
+    private readonly Button _btnLock = new()
+    { Text = "○ 锁定界面", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(84, 32), Margin = new Padding(4, 2, 4, 2) };
     private bool _simGuard;          // 程序内切换仿真时不弹密码
     private bool _adminUnlocked;     // 输过一次密码后，本次运行内不再询问
     private bool _logScrollPending;  // 日志待滚动（节流用）
     // 日志先入队，UI 线程每帧批量刷新（避免每条日志一次 BeginInvoke 把消息队列灌满）
     private readonly System.Collections.Concurrent.ConcurrentQueue<(LogLevel level, string port, string msg)> _logQueue = new();
-    private bool _followLatest = true;
+    private bool _uiLocked;          // 界面锁定：只能开始/停止，模版与配置不可动
+    private bool _envOk = true;      // 环境自检是否允许开始测试
     private string _db9Port = "";
     private bool _lastDtr, _lastRts;
 
@@ -56,10 +53,9 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     { AutoSize = true, Margin = new Padding(10, 9, 2, 0), ForeColor = Color.FromArgb(120, 128, 136) };
     private FixtureState _fixtureState = FixtureGate.Load();
 
-    private readonly Button _btnStart = new()
-    { Text = "▶ 开始测试", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(120, 36), Margin = new Padding(4, 2, 4, 2) };
-    private readonly Button _btnStop = new()
-    { Text = "■ 停止", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(84, 36), Margin = new Padding(4, 2, 4, 2), Enabled = false };
+    /// <summary>开始 / 停止 合一：未运行时绿色「▶ 开始测试」，运行中红色「■ 停止测试」。</summary>
+    private readonly Button _btnRun = new()
+    { Text = "▶ 开始测试", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(132, 38), Margin = new Padding(4, 2, 4, 2) };
     private readonly ProgressBar _progress = new() { Width = 260, Height = 18 };
     private readonly Label _lblStatus = new() { Text = "就绪", AutoSize = true, ForeColor = Color.FromArgb(90, 90, 90) };
 
@@ -125,7 +121,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         LoadModels();
         RunEnvironmentCheck();
         AppendLog(LogLevel.Info, "SYS", $"配置目录：{_configDir}");
-        AppendLog(LogLevel.Info, "SYS", "就绪。选模版后点『开始测试』；改了 json 可点『⟳ 重载配置』。");
+        AppendLog(LogLevel.Info, "SYS", "就绪。选模版后点『开始测试』；改配置在『⚙ 配置表』里（含存为模版/重载）。");
 #if !NETFRAMEWORK
 
 #endif
@@ -287,14 +283,11 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = true
         };
-        right.Controls.Add(_btnStart);
-        right.Controls.Add(_btnStop);
+        right.Controls.Add(_btnRun);
         right.Controls.Add(_btnRefresh);
-        right.Controls.Add(_btnSaveTpl);
-        right.Controls.Add(_btnReload);
         right.Controls.Add(_btnCfgTable);
         right.Controls.Add(_btnFixture);
-        right.Controls.Add(_btnFollow);
+        right.Controls.Add(_btnLock);
         right.Controls.Add(_progress);
         right.Controls.Add(_lblStatus);
         right.Controls.Add(_lblCurrent);
@@ -333,8 +326,8 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         root.Controls.Add(gbLog, 0, 4);
 
         // GitHub 主题按钮
-        Theme.StylePrimary(_btnStart);
-        foreach (var b in new[] { _btnStop, _btnRefresh, _btnFixture, _btnFollow, _btnCfgTable, _btnSaveTpl, _btnReload })
+        StyleRunButton(false);
+        foreach (var b in new[] { _btnRefresh, _btnFixture, _btnCfgTable, _btnLock })
             Theme.StyleDefault(b);
 
         // 事件
@@ -355,62 +348,51 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             _chkSim.Checked = !_chkSim.Checked;
             _simGuard = false;
         };
-        _btnStart.Click += OnStart;
-        _btnFixture.Click += OnFixtureCheck;
-        _btnSaveTpl.Click += (_, _) =>
+        // 开始 / 停止 合一
+        _btnRun.Click += (_, _) =>
         {
-            if (!AskAdmin()) return;
-            using var prompt = new PromptForm("存为模版", "模版名称（会存成 config\\<名称>.json）：", "我的模版");
-            if (prompt.ShowDialog(this) != DialogResult.OK || prompt.Value.Length == 0) return;
-            var name = string.Join("_", prompt.Value.Split(Path.GetInvalidFileNameChars()));
-            var target = Path.Combine(_configDir, name + ".json");
-            try
+            if (_running)
             {
-                File.Copy(Path.Combine(_configDir, "comtest.json"), target, false);
-                AppendLog(LogLevel.Ok, "CFG", $"已存为模版：{name}.json");
-                LoadModels();
-                for (var i = 0; i < _cbModel.Items.Count; i++)
-                    if (_cbModel.Items[i] is ModelItem mi && Path.GetFileName(mi.Path).Equals(name + ".json", StringComparison.OrdinalIgnoreCase))
-                    { _cbModel.SelectedIndex = i; break; }
+                AppendLog(LogLevel.Warn, "SYS", "操作员请求停止…");
+                _cts?.Cancel();
             }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, $"保存模版失败：{ex.Message}", "存为模版", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            else OnStart(null, EventArgs.Empty);
         };
+        _btnFixture.Click += OnFixtureCheck;
         _btnCfgTable.Click += (_, _) =>
         {
+            if (_uiLocked)
+            {
+                MessageBox.Show(this, "界面已锁定，不能修改配置。\r\n点『● 解锁界面』并输入密码后可操作。",
+                    "已锁定", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (!AskAdmin()) return;
             using var dlg = new ConfigTableForm(_configDir);
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
-            // 重新载入配置并同步拓扑（comtest.json 排第一位，会自动选中）
+            // 配置表内可能存过模版，这里统一重新扫一遍
             LoadModels();
             AppendLog(LogLevel.Ok, "CFG", "配置表已保存，拓扑已按新配置刷新");
         };
-        _btnReload.Click += (_, _) =>
-        {
-            // 不重启就重新读盘：改了 json 或换了文件立刻生效
-            var keep = _cbModel.SelectedIndex;
-            LoadModels();
-            if (keep >= 0 && keep < _cbModel.Items.Count) _cbModel.SelectedIndex = keep;
-            AppendLog(LogLevel.Ok, "CFG", $"已重新加载配置：{_configDir}");
-        };
-        _btnFollow.Click += (_, _) =>
-        {
-            _followLatest = !_followLatest;
-            _visual.SetSelected(_followLatest ? "" : _db9Port);
-            UpdateFollowButton();
-        };
+        _btnLock.Click += (_, _) => ToggleLock();
         _visual.PortClicked += key =>
         {
-            // 点卡片 = 把下层 9Pin 详情锁定到这个端口
-            _followLatest = false;
-            SetDb9Port(key);
-            UpdateFollowButton();
-            AppendLog(LogLevel.Info, "UI", $"已锁定查看 {key} 的引脚详情（点『跟随最新』可恢复自动切换）");
+            // 没有「跟随最新」按钮了：点卡片锁定，再点同一张取消回到自动跟随
+            if (_db9Port == key)
+            {
+                SetDb9Port("");
+                _visual.SetSelected("");
+                AppendLog(LogLevel.Info, "UI", "已恢复自动跟随最新端口");
+            }
+            else
+            {
+                _visual.SetSelected(key);
+                SetDb9Port(key);
+                AppendLog(LogLevel.Info, "UI", $"已锁定 {key} 的引脚详情（再点一次取消）");
+            }
         };
-        _btnStop.Click += (_, _) => _cts?.Cancel();
         _cbModel.SelectedIndexChanged += (_, _) => ApplyConfig(_cbModel.SelectedIndex);
+        ApplyLockState();
     }
 
     /// <summary>右侧栏的结果输出：端口 / 结果 / 错误码，一行一个。</summary>
@@ -768,8 +750,8 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         }
 
         _running = true;
-        _btnStart.Enabled = false;
-        _btnStop.Enabled = true;
+        StyleRunButton(true);          // 变红「■ 停止测试」
+        ApplyLockState();              // 运行时禁止改模版/配置
         _progress.Value = 0;
         _grid.Rows.Clear();
         _resGrid.Rows.Clear();
@@ -895,8 +877,8 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         {
             DrainLogQueue();          // 收尾：把队列里剩下的日志刷完
             _running = false;
-            _btnStart.Enabled = true;
-            _btnStop.Enabled = false;
+            StyleRunButton(false);     // 变回绿「▶ 开始测试」
+            ApplyLockState();
             _cts?.Dispose();
             _cts = null;
         }
@@ -986,7 +968,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         }
 
         _running = true;
-        _btnStart.Enabled = false;
+        _btnRun.Enabled = false;
         _btnFixture.Enabled = false;
         SetBanner("治具自检中…（金样回环，勿插产品）", Color.FromArgb(255, 244, 206), Color.FromArgb(92, 68, 0));
         AppendLog(LogLevel.Info, "FIXTURE", $"开始治具自检：{fcfg.Model}");
@@ -1043,7 +1025,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         {
             DrainLogQueue();          // 收尾：把队列里剩下的日志刷完
             _running = false;
-            _btnStart.Enabled = true;
+            _btnRun.Enabled = true;
             _btnFixture.Enabled = true;
             UpdateFixtureLabel();
         }
@@ -1121,7 +1103,8 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         if (items.Any(i => !i.Ok && i.Blocking))
         {
             SetBanner("环境自检未通过，禁止开始测试", Color.FromArgb(253, 231, 233), Color.FromArgb(164, 38, 44));
-            _btnStart.Enabled = false;
+            _envOk = false;
+            _btnRun.Enabled = false;
         }
     }
 
@@ -1130,7 +1113,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     {
         MarkCurrent(key);
         _visual.SetOutputs(key, dtr, rts);
-        if (_followLatest) SetDb9Port(key);
+        if (string.IsNullOrEmpty(_db9Port)) SetDb9Port(key);
         if (key == _db9Port)
         {
             if (dtr != _lastDtr) { _db9.MarkFlow("dtr"); _lastDtr = dtr; }
@@ -1143,7 +1126,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     {
         MarkCurrent(key);
         _visual.SetPins(key, pins);
-        if (_followLatest) SetDb9Port(key);
+        if (string.IsNullOrEmpty(_db9Port)) SetDb9Port(key);
         if (key == _db9Port) _db9.SetPins(pins);
     });
 
@@ -1151,7 +1134,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     {
         MarkCurrent(key);
         _visual.MarkData(key, tx, bytes);
-        if (_followLatest) SetDb9Port(key);
+        if (string.IsNullOrEmpty(_db9Port)) SetDb9Port(key);
         if (key == _db9Port) _db9.MarkFlow("txd");
         if (key == _db9Port) { if (tx) _db9.MarkTx(bytes); else _db9.MarkRx(bytes); }
     });
@@ -1159,7 +1142,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     public void OnLevel(string key, string level) => Ui(() =>
     {
         _visual.SetLevel(key, level);
-        if (_followLatest) _db9.SetLevel(level);
+        if (string.IsNullOrEmpty(_db9Port)) _db9.SetLevel(level);
     });
 
     private void SetDb9Port(string key)
@@ -1214,10 +1197,74 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         return false;
     }
 
-    private void UpdateFollowButton()
+    /// <summary>开始/停止合一按钮的两种外观。</summary>
+    private void StyleRunButton(bool running)
     {
-        _btnFollow.Text = _followLatest ? "📌 跟随最新" : $"📌 锁定 {_db9Port}";
-        _btnFollow.ForeColor = _followLatest ? Color.FromArgb(110, 119, 129) : Color.FromArgb(9, 105, 218);
+        if (running)
+        {
+            _btnRun.Text = "■ 停止测试";
+            _btnRun.BackColor = Color.FromArgb(207, 34, 46);      // 红
+            _btnRun.ForeColor = Color.White;
+            _btnRun.FlatAppearance.BorderColor = Color.FromArgb(164, 38, 44);
+            _btnRun.FlatAppearance.MouseOverBackColor = Color.FromArgb(180, 24, 36);
+        }
+        else
+        {
+            _btnRun.Text = "▶ 开始测试";
+            _btnRun.BackColor = Color.FromArgb(26, 127, 55);      // 绿
+            _btnRun.ForeColor = Color.White;
+            _btnRun.FlatAppearance.BorderColor = Color.FromArgb(16, 100, 42);
+            _btnRun.FlatAppearance.MouseOverBackColor = Color.FromArgb(20, 110, 47);
+        }
+        _btnRun.FlatStyle = FlatStyle.Flat;
+        _btnRun.FlatAppearance.BorderSize = 1;
+        _btnRun.UseVisualStyleBackColor = false;
+        _btnRun.Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
+        // 运行中保持可点（用来停止）；空闲时看环境自检是否放行
+        _btnRun.Enabled = running || _envOk;
+    }
+
+    /// <summary>锁定界面：锁上后模版、配置表、治具自检都不可动，只能开始/停止。</summary>
+    private void ToggleLock()
+    {
+        if (!_uiLocked)
+        {
+            _uiLocked = true;
+            ApplyLockState();
+            _btnLock.Text = "● 解锁界面";
+            AppendLog(LogLevel.Warn, "UI", "界面已锁定：作业员只能开始/停止，不能切换模版或改配置");
+            return;
+        }
+
+        // 解锁要密码
+        var expected = string.IsNullOrWhiteSpace(_cfg.AdminPassword) ? "admin" : _cfg.AdminPassword;
+        using var prompt = new PromptForm("解锁界面", "输入管理员密码：", "", password: true);
+        if (prompt.ShowDialog(this) != DialogResult.OK || prompt.Value != expected)
+        {
+            AppendLog(LogLevel.Warn, "UI", "解锁失败：密码错误");
+            return;
+        }
+        _uiLocked = false;
+        ApplyLockState();
+        _btnLock.Text = "○ 锁定界面";
+        AppendLog(LogLevel.Ok, "UI", "界面已解锁：可以切换模版与修改配置");
+    }
+
+    /// <summary>按 _uiLocked / _running 刷新各控件的可用性。</summary>
+    private void ApplyLockState()
+    {
+        var frozen = _uiLocked || _running;
+        _cbModel.Enabled = !frozen;
+        _btnCfgTable.Enabled = !frozen;
+        _btnFixture.Enabled = !frozen;
+        _btnRefresh.Enabled = !_uiLocked;
+        _btnLock.Enabled = !_running;
+        _btnLock.Text = _uiLocked ? "● 解锁界面" : "○ 锁定界面";
+        _btnLock.ForeColor = _uiLocked ? Color.FromArgb(207, 34, 46) : Color.FromArgb(110, 119, 129);
+
+        // 锁定时把模版下拉也变灰，视觉上明确"不能切"
+        _cbModel.BackColor = frozen ? Color.FromArgb(240, 240, 240) : Color.White;
+        _cbModel.ForeColor = frozen ? Color.FromArgb(120, 120, 120) : Color.FromArgb(31, 35, 40);
     }
 
     public void OnDirection(string key, string from, string to, bool? ok) => Ui(() =>

@@ -29,3 +29,5 @@ shots/
 .vscode/
 .idea/
 *.log
+
+demo-ui/csharp/publish/

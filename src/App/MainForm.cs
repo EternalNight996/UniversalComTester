@@ -35,6 +35,8 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
     { Text = "🔧 治具自检", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 36), Margin = new Padding(4, 2, 4, 2) };
     private readonly Button _btnSaveTpl = new()
     { Text = "🔒 存为模版", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 32), Margin = new Padding(4, 2, 4, 2) };
+    private readonly Button _btnReload = new()
+    { Text = "⟳ 重载配置", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(104, 32), Margin = new Padding(4, 2, 4, 2) };
     private readonly Button _btnCfgTable = new()
     { Text = "🔒 配置表", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(92, 32), Margin = new Padding(4, 2, 4, 2) };
     private readonly Button _btnFollow = new()
@@ -122,7 +124,8 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         BuildUi();
         LoadModels();
         RunEnvironmentCheck();
-        AppendLog(LogLevel.Info, "SYS", "就绪。选择机型与端口后点『开始测试』。");
+        AppendLog(LogLevel.Info, "SYS", $"配置目录：{_configDir}");
+        AppendLog(LogLevel.Info, "SYS", "就绪。选模版后点『开始测试』；改了 json 可点『⟳ 重载配置』。");
 #if !NETFRAMEWORK
 
 #endif
@@ -288,6 +291,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         right.Controls.Add(_btnStop);
         right.Controls.Add(_btnRefresh);
         right.Controls.Add(_btnSaveTpl);
+        right.Controls.Add(_btnReload);
         right.Controls.Add(_btnCfgTable);
         right.Controls.Add(_btnFixture);
         right.Controls.Add(_btnFollow);
@@ -330,7 +334,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
 
         // GitHub 主题按钮
         Theme.StylePrimary(_btnStart);
-        foreach (var b in new[] { _btnStop, _btnRefresh, _btnFixture, _btnFollow, _btnCfgTable, _btnSaveTpl })
+        foreach (var b in new[] { _btnStop, _btnRefresh, _btnFixture, _btnFollow, _btnCfgTable, _btnSaveTpl, _btnReload })
             Theme.StyleDefault(b);
 
         // 事件
@@ -382,6 +386,14 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             // 重新载入配置并同步拓扑（comtest.json 排第一位，会自动选中）
             LoadModels();
             AppendLog(LogLevel.Ok, "CFG", "配置表已保存，拓扑已按新配置刷新");
+        };
+        _btnReload.Click += (_, _) =>
+        {
+            // 不重启就重新读盘：改了 json 或换了文件立刻生效
+            var keep = _cbModel.SelectedIndex;
+            LoadModels();
+            if (keep >= 0 && keep < _cbModel.Items.Count) _cbModel.SelectedIndex = keep;
+            AppendLog(LogLevel.Ok, "CFG", $"已重新加载配置：{_configDir}");
         };
         _btnFollow.Click += (_, _) =>
         {
@@ -647,7 +659,21 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         RefreshTopologyPreview();
         _fixtureState = FixtureGate.Load(_cfg.FixtureValidHours);
         UpdateFixtureLabel();
-        AppendLog(LogLevel.Info, "SYS", $"已载入机型「{_cfg.Model}」：{_cfg.Ports.Count} 个端口，真值表「{_cfg.Table?.Name}」({_cfg.Table?.Rows.Count} 组)");
+        AppendLog(LogLevel.Ok, "CFG", $"已载入模版「{_cfg.Model}」← {item.Path}");
+        var parts = new List<string>();
+        if (_cfg.Pairs.Count > 0) parts.Add($"{_cfg.Pairs.Count} 对串口");
+        var singleN = SingleCount();
+        if (singleN > 0) parts.Add($"{singleN} 个单口");
+        AppendLog(LogLevel.Info, "SYS",
+            $"配置内容：{(parts.Count > 0 ? string.Join(" + ", parts) : "（空）")}，模式 {_cfg.Mode}，真值表「{_cfg.Table?.Name}」");
+    }
+
+    /// <summary>配置里"单口回环"项的个数（已排除成对端口）。</summary>
+    private int SingleCount()
+    {
+        var paired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in _cfg.Pairs) { paired.Add(p.A); paired.Add(p.B); }
+        return _cfg.Ports.Count(p => !paired.Contains(p));
     }
 
     private void RefreshPorts()
@@ -668,20 +694,20 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             return;
         }
 
-        if (_chkSim.Checked)
-        {
-            foreach (var p in _cfg.Ports) _lstPorts.Items.Add(p, true);
-            AppendLog(LogLevel.Info, "SYS", $"模拟模式：{_cfg.Ports.Count} 个虚拟端口 {string.Join(", ", _cfg.Ports)}");
-        }
-        else
+        // 这是单口模式：只打印配置要测的口；本机有哪些口仅作提示，不参与"要测哪些口"的判定
+        foreach (var p in _cfg.Ports) _lstPorts.Items.Add(p, true);
+        AppendLog(LogLevel.Info, "SYS",
+            $"{(_chkSim.Checked ? "模拟模式" : "真实模式")}：配置要测 {_cfg.Ports.Count} 个口 {string.Join(", ", _cfg.Ports)}");
+        if (!_chkSim.Checked)
         {
             var discovered = PlatformPorts.Discover();
-            foreach (var p in discovered)
-            {
-                var label = p.Busy ? $"{p.Name}（占用）" : p.Name;
-                _lstPorts.Items.Add(label, false);
-            }
-            AppendLog(LogLevel.Info, "SYS", $"真实模式：枚举到 {discovered.Count} 个串口");
+            var configPorts = new HashSet<string>(_cfg.Ports, StringComparer.OrdinalIgnoreCase);
+            var missing = _cfg.Ports.Where(p => discovered.All(d => !d.Name.Equals(p, StringComparison.OrdinalIgnoreCase))).ToList();
+            AppendLog(LogLevel.Info, "SYS",
+                $"本机枚举到 {discovered.Count} 个串口：{(discovered.Count == 0 ? "（无）" : string.Join(", ", discovered.Select(d => d.Name)))}");
+            if (missing.Count > 0)
+                AppendLog(LogLevel.Warn, "SYS",
+                    $"配置里的 {string.Join(", ", missing)} 本机不存在 —— 检查 USB/驱动，或改配置");
         }
     }
 
@@ -690,23 +716,23 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         for (var i = 0; i < _lstPorts.Items.Count; i++) _lstPorts.SetItemChecked(i, check);
     }
 
+    /// <summary>
+    /// 要测哪些口，**只以当前配置为准**。
+    /// 旧实现会去读隐藏的 _lstPorts.CheckedItems，而真实模式下那里装的是「本机枚举到的串口」
+    /// 且默认不勾选 → 换模版/改配置都不生效，还会报"配置里没有任何端口"。这是必须避免的坑。
+    /// </summary>
     private List<string> SelectedPorts()
     {
         var list = new List<string>();
-        if (_lstPorts.Items.Count == 0)
+        var paired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in _cfg.Pairs)
         {
-            // 端口列表已从界面移除：直接用配置里的端口对 + 单口
-            var paired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var p in _cfg.Pairs) { list.Add(p.Label); paired.Add(p.A); paired.Add(p.B); }
-            foreach (var p in _cfg.Ports) if (!paired.Contains(p)) list.Add(p);
-            return list;
+            list.Add(p.Label);
+            paired.Add(p.A);
+            paired.Add(p.B);
         }
-        foreach (var item in _lstPorts.CheckedItems)
-        {
-            var s = item?.ToString() ?? "";
-            var idx = s.IndexOf('（');
-            list.Add(idx > 0 ? s.Substring(0, idx) : s);
-        }
+        foreach (var p in _cfg.Ports)
+            if (!paired.Contains(p)) list.Add(p);
         return list;
     }
 

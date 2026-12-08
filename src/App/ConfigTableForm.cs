@@ -16,6 +16,9 @@ internal sealed class ConfigTableForm : Form
 {
     private readonly DataGridView _grid = new();
     private readonly string _path;
+    /// <summary>对端口下拉里代表"单口回环"的可见占位符（用户不用理解"留空"）。</summary>
+    private const string PeerNone = "（单口回环）";
+
     private readonly List<PlatformPorts.PortInfo> _ports;
 
     // ① 基本
@@ -108,16 +111,17 @@ internal sealed class ConfigTableForm : Form
         var tip = new Label
         {
             Dock = DockStyle.Bottom,
-            Height = 40,
+            Height = 52,
             Padding = new Padding(0, 8, 0, 0),
-            Text = "一行 = 一个测试项。「对端口」留空=单口回环（232）；选了=两口互连（485/422）。红色=端口被占用。",
+            AutoSize = false,
+            Text = "一行 = 一个测试项。对端口选「（单口回环）」= 单口测（232）；选另一个口 = 两口互连（485/422）。红色行 = 端口被占用。",
             ForeColor = Color.FromArgb(90, 98, 106)
         };
 
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44 };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 38 };
         var btnAdd = new Button { Text = "＋ 加一行", AutoSize = true, MinimumSize = new Size(96, 30) };
         var btnDel = new Button { Text = "－ 删一行", AutoSize = true, MinimumSize = new Size(96, 30) };
-        btnAdd.Click += (_, _) => _grid.Rows.Add(NextFreePort(), "RS485", "");
+        btnAdd.Click += (_, _) => _grid.Rows.Add(NextFreePort(), "RS232", PeerNone);
         btnDel.Click += (_, _) =>
         {
             if (_grid.CurrentRow is not null && !_grid.CurrentRow.IsNewRow) _grid.Rows.Remove(_grid.CurrentRow);
@@ -251,10 +255,10 @@ internal sealed class ConfigTableForm : Form
         _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         _grid.EditMode = DataGridViewEditMode.EditOnEnter;
 
-        var portCol = new DataGridViewComboBoxColumn { Name = "port", HeaderText = "测试端口", FillWeight = 26, FlatStyle = FlatStyle.Flat };
-        var peerCol = new DataGridViewComboBoxColumn { Name = "peer", HeaderText = "对端口（空=单口回环）", FillWeight = 32, FlatStyle = FlatStyle.Flat };
+        var portCol = new DataGridViewComboBoxColumn { Name = "port", HeaderText = "测试端口", FillWeight = 24, FlatStyle = FlatStyle.Flat };
+        var peerCol = new DataGridViewComboBoxColumn { Name = "peer", HeaderText = "对端口", FillWeight = 32, FlatStyle = FlatStyle.Flat };
         foreach (var p in PortNames()) { portCol.Items.Add(p); peerCol.Items.Add(p); }
-        peerCol.Items.Insert(0, "");
+        peerCol.Items.Insert(0, PeerNone);   // 首项：单口回环（可见文字，不是空白）
 
         _grid.Columns.Add(portCol);
         _grid.Columns.Add(new DataGridViewComboBoxColumn
@@ -263,7 +267,8 @@ internal sealed class ConfigTableForm : Form
             Items = { "RS232", "RS485", "RS422" }
         });
         _grid.Columns.Add(peerCol);
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "state", HeaderText = "占用", FillWeight = 16, ReadOnly = true });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "how", HeaderText = "测法", FillWeight = 16, ReadOnly = true });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "state", HeaderText = "占用", FillWeight = 12, ReadOnly = true });
 
         // 对端口不能选自己：选了也按单口回环处理，界面上直接清空更直观
         _grid.CellValueChanged += (_, e) =>
@@ -276,9 +281,9 @@ internal sealed class ConfigTableForm : Form
                 var peer = row.Cells["peer"].Value as string ?? "";
                 if (peer.Length > 0 && peer.Equals(p, StringComparison.OrdinalIgnoreCase))
                 {
-                    row.Cells["peer"].Value = "";
+                    row.Cells["peer"].Value = PeerNone;
                     MessageBox.Show(this,
-                        $"「对端口」不能选自己（{p}）。\r\n\r\n要测单口回环，对端口留空即可。",
+                        $"「对端口」不能选自己（{p}）。\r\n\r\n要测单口回环，选「{PeerNone}」即可。",
                         "配置表", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
@@ -304,6 +309,14 @@ internal sealed class ConfigTableForm : Form
             cell.Style.ForeColor = busy ? Color.White : exists ? Color.FromArgb(26, 127, 55) : Color.FromArgb(207, 34, 46);
             cell.Style.BackColor = busy ? Color.FromArgb(207, 34, 46) : Color.White;
             cell.Style.Font = new Font("Microsoft YaHei UI", 8.5f, busy ? FontStyle.Bold : FontStyle.Regular);
+
+            // 「测法」列：一眼看出这一行是单口还是成对
+            var peer = r.Cells["peer"].Value as string ?? PeerNone;
+            var isPair = peer.Length > 0 && peer != PeerNone &&
+                         !peer.Equals(name, StringComparison.OrdinalIgnoreCase);
+            var howCell = r.Cells["how"];
+            howCell.Value = isPair ? "串口对" : "单口回环";
+            howCell.Style.ForeColor = isPair ? Color.FromArgb(9, 105, 218) : Color.FromArgb(110, 119, 129);
         }
     }
 
@@ -359,7 +372,7 @@ internal sealed class ConfigTableForm : Form
                 paired.Add(p.A); paired.Add(p.B);
             }
             foreach (var p in cfg.Ports)
-                if (!paired.Contains(p)) _grid.Rows.Add(p, "RS232", "");
+                if (!paired.Contains(p)) _grid.Rows.Add(p, "RS232", PeerNone);
         }
         catch
         {
@@ -396,7 +409,7 @@ internal sealed class ConfigTableForm : Form
             if (port.Length == 0) continue;
             rows.Add((port.ToUpperInvariant(),
                       (r.Cells["mode"].Value as string ?? "RS485").ToUpperInvariant(),
-                      (r.Cells["peer"].Value as string ?? "").Trim().ToUpperInvariant()));
+                      NormalizePeer(r.Cells["peer"].Value as string)));
         }
 
         if (rows.Count == 0)
@@ -469,6 +482,14 @@ internal sealed class ConfigTableForm : Form
             MessageBox.Show(this, $"保存失败：{ex.Message}", "配置表", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
+    }
+
+    /// <summary>对端口归一：占位符或与自身相同都视为"无对端"（单口回环）。</summary>
+    private static string NormalizePeer(string? peer)
+    {
+        var p = (peer ?? "").Trim();
+        if (p.Length == 0 || p == PeerNone) return "";
+        return p.ToUpperInvariant();
     }
 
     private static string Json(bool v) => v ? "true" : "false";

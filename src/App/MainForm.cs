@@ -1048,6 +1048,14 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
             SetBanner($"FAIL   {f0.Port} 失败：{f0.ErrorCode}  {f0.ErrorDetail}",
                 Color.FromArgb(253, 231, 233), Color.FromArgb(164, 38, 44));
             _lblStatus.Text = "FAIL";
+
+            // 把「下一步该查什么」直接写进日志，操作员不用猜
+            if (!string.IsNullOrEmpty(f0.ErrorCode))
+            {
+                AppendLog(LogLevel.Warn, "HINT", $"排查建议（{f0.ErrorCode}）：{ErrorCodes.Hint(f0.ErrorCode!)}");
+                _lblCurrent.Text = $"已失败：{f0.ErrorCode} —— 排查建议见日志 HINT 行";
+                _lblCurrent.ForeColor = Color.FromArgb(176, 111, 0);
+            }
         }
 
         _lblCurrent.Text = board.Pass ? "已完成：全部通过" : "已完成：有失败项";

@@ -180,6 +180,8 @@ internal static class CliEtest
             var f = board.FirstFailure!;
             content = $"FAIL: {f.Port} {f.ErrorCode} {Trim(f.ErrorDetail, 60)}";
             Console.WriteLine($"[结果] FAIL  {content}");
+            if (!string.IsNullOrEmpty(f.ErrorCode))
+                Console.WriteLine($"[排查] {ErrorCodes.Hint(f.ErrorCode!)}");
         }
 
         WriteResultFile(cfg, sn, station, ok, content);

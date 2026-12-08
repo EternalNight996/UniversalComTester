@@ -183,6 +183,7 @@ R<{"content":"PASS","status":true,"opts":{"api":"None",...}}>R
 ```bat
 UniversalComTester.exe --selftest          :: 引擎自检（7 个场景）
 UniversalComTester.exe --fixture           :: 治具自检（金样回环）
+UniversalComTester.exe --diagnose          :: ★ 一键诊断：自动发现串口、逐口验证回环，给结论
 UniversalComTester.exe --probe COM3        :: 端口能力探测（DCD/DSR/CTS/RI 能否读）
 UniversalComTester.exe --list-ports        :: 列出 USB 串口 VID/PID/SN，用于自动匹配
 UniversalComTester.exe --pair COM3,COM4    :: 串口对双向测试

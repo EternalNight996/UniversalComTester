@@ -109,6 +109,11 @@ internal static class Program
             }
         }
 
+        if (args.Any(a => a.Equals("--diagnose", StringComparison.OrdinalIgnoreCase)))
+        {
+            return CliDiagnose.Run(args);
+        }
+
         if (args.Any(a => a.Equals("--list-ports", StringComparison.OrdinalIgnoreCase)))
         {
             return CliEtest.ListPorts();

@@ -107,7 +107,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         if (_cliConfig is not null) _configFilter = _cliConfig;
 
         _configDir = Path.Combine(AppContext.BaseDirectory, "config");
-        Text = "Universal COM AutoTester  ·  产线串口全信号测试（C# / WinForms）";
+        Text = $"Universal COM AutoTester {AppVersion.Full}  ·  产线串口全信号测试（C# / WinForms）";
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1160, 780);
         MinimumSize = new Size(1000, 700);
@@ -120,6 +120,7 @@ public sealed class MainForm : Form, ILogSink, ITestObserver
         BuildUi();
         LoadModels();
         RunEnvironmentCheck();
+        AppendLog(LogLevel.Ok, "VER", $"{AppVersion.Full}（构建 {AppVersion.BuildDate}）");
         AppendLog(LogLevel.Info, "SYS", $"配置目录：{_configDir}");
         AppendLog(LogLevel.Info, "SYS", "就绪。选模版后点『开始测试』；改配置在『⚙ 配置表』里（含存为模版/重载）。");
 #if !NETFRAMEWORK

@@ -35,7 +35,7 @@ internal static class CliEtest
         var simulate = Has(args, "--sim") || Has(args, "--simulate");
         var closeArg = Get(args, "--close");
 
-        Console.WriteLine("=== Universal COM AutoTester · etest 接入模式 ===");
+        Console.WriteLine($"=== Universal COM AutoTester {AppVersion.Full} · etest 接入模式 ===");
         Console.WriteLine($"SN={sn}  工站={station}  时间={DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         Console.WriteLine("说明：SN 与 MES 由 etest 平台负责，本程序只回传测试结果（PASS/FAIL + 错误码）");
 

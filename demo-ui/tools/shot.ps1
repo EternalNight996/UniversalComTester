@@ -3,7 +3,9 @@ param(
     [string]$Args = "",
     [Parameter(Mandatory=$true)][string]$Out,
     [int]$WaitMs = 12000,
-    [string]$WorkDir = ""
+    [string]$WorkDir = "",
+    [int]$Width = 0,
+    [int]$Height = 0
 )
 
 Add-Type -AssemblyName System.Drawing
@@ -87,6 +89,11 @@ if ($hwnd -ne [IntPtr]::Zero) {
     # 等待渲染稳定（首帧 + 模拟序列跑一跑）
     Start-Sleep -Milliseconds 1800
     [W]::ShowWindow($hwnd, 9) | Out-Null
+    # 可选：强制窗口尺寸（README 配图需要完整布局，不被裁切）
+    if ($Width -gt 0 -and $Height -gt 0) {
+        [W]::SetWindowPos($hwnd, [IntPtr]::Zero, 0, 0, $Width, $Height, 0x0004 -bor 0x0010) | Out-Null
+        Start-Sleep -Milliseconds 900
+    }
     # 置顶，保证不被浏览器等窗口遮挡（CopyFromScreen 需要真实可见）
     [W]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0040) | Out-Null
     [W]::SetForegroundWindow($hwnd) | Out-Null
